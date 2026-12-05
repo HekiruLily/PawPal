@@ -15,3 +15,7 @@ local.properties
 coverage/
 .firebase/
 .vscode/
+
+# Local AI assistant instructions
+AGENTS.md
+.agents/
