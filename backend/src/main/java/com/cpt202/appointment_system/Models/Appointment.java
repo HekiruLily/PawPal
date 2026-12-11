@@ -21,7 +21,7 @@ public class Appointment {
 
     @javax.persistence.PrePersist
     @javax.persistence.PreUpdate
-    private void markUpdated() { updatedAt = java.time.Instant.now(); }
+    private void markUpdated() { updatedAt = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS); }
 
     @Column(length = 512)
     private String firebaseLockKey;

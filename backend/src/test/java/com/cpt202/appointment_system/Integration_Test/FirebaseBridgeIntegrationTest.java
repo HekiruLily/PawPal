@@ -52,6 +52,11 @@ class FirebaseBridgeIntegrationTest {
             if (path.equals("services/-service")) return json.valueToTree(Map.of("name", "Tắm", "category", "Tắm", "price", price, "duration", 60, "active", active));
             return json.nullNode();
         });
+        when(firebase.readMany(anyCollection())).thenAnswer(call -> {
+            Map<String, JsonNode> result = new LinkedHashMap<>();
+            for (String path : (Collection<String>) call.getArgument(0)) result.put(path, firebase.read(path));
+            return result;
+        });
         Groomer g = new Groomer(); g.setName("QA Groomer"); g.setGender("Nữ"); g.setRank(1); g.setAcceptingAppointments(true); groomers.save(g);
     }
     private String body() throws Exception {
@@ -79,9 +84,17 @@ class FirebaseBridgeIntegrationTest {
         verify(firebase).remove(appointments.findAll().get(0).getFirebaseLockKey());
         assertEquals(2, login.loginUser("alice@pawpal.test", "!FIREBASE_ONLY!"));
     }
+    @Test void quoteDoesNotWriteSqlCatalogAndUsesFreshFirebasePrices() throws Exception {
+        assertEquals(180000, send("/Appointment/api/quote").path("totalPrice").asInt());
+        assertEquals(0, pets.count()); assertEquals(0, services.count()); assertEquals(0, appointments.count());
+        price = 230000;
+        assertEquals(230000, send("/Appointment/api/quote").path("totalPrice").asInt());
+        assertEquals(0, pets.count()); assertEquals(0, services.count());
+    }
     @Test void appointmentTimestampChangesOnCancellation() throws Exception {
         JsonNode created = send("/Appointment/api/appointments");
         Instant initial = Instant.parse(created.path("updatedAt").asText());
+        assertEquals(0, initial.getNano() % 1000000);
         Thread.sleep(5);
         JsonNode cancelled = json.readTree(mvc.perform(post("/Appointment/api/appointments/" + created.path("aid").asInt()
                 + "/cancel?version=" + created.path("version").asInt()).header("Authorization", "Bearer valid"))

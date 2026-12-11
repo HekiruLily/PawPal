@@ -20,6 +20,8 @@ public interface AppointmentRepo extends JpaRepository<Appointment, Integer> {
 
 
     public List<Appointment> findByUser(User user);
+    List<Appointment> findByStartTimeLessThanAndFinishTimeGreaterThan(Timestamp end, Timestamp start);
+    List<Appointment> findByStartTimeGreaterThanEqualAndStartTimeLessThan(Timestamp start, Timestamp end);
 
     // Appointment can be searched by username
     // ZYH TODO: I do not realy know how to form the function name (if any problem,

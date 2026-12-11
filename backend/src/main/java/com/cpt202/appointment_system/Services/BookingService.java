@@ -29,9 +29,9 @@ public class BookingService {
         this.appointments = appointments; this.pets = pets; this.groomers = groomers;
         this.services = services; this.notifications = notifications; this.entities = entities;
     }
-    @Transactional
+    @Transactional(readOnly = true)
     public Map<String, Object> quote(User user, BookingForm form) {
-        groomers.lockSchedule(); firebase.selection(user, form);
+        if (user.getFirebaseUid() != null) return totals(pricedItems(firebase.preview(user, form)));
         ownedPet(user, form.getPetId(), false);
         List<AppointmentItem> items = selection(form.getServiceIds(), false);
         return totals(items);
@@ -43,7 +43,9 @@ public class BookingService {
         ownedPet(user, form.getPetId(), false);
         List<AppointmentItem> items = selection(form.getServiceIds(), false);
         int duration = duration(items);
-        List<Appointment> existing = appointments.findAll();
+        List<Appointment> existing = appointments.findByStartTimeLessThanAndFinishTimeGreaterThan(
+                Timestamp.from(date.plusDays(1).atStartOfDay(ApiViews.ZONE).toInstant()),
+                Timestamp.from(date.atStartOfDay(ApiViews.ZONE).toInstant()));
         List<Groomer> staff = groomers.findAll();
         List<Map<String, Object>> out = new ArrayList<>();
         for (int minute = 480; minute + duration <= 1080; minute += 30) {
@@ -140,7 +142,7 @@ public class BookingService {
     }
     public List<Map<String, Object>> list(User user, boolean manager, String status, String query) {
         String q = com.cpt202.appointment_system.Utils.TextUtil.search(query);
-        return appointments.findAll().stream().filter(a -> manager || a.getUser().getUid().equals(user.getUid()))
+        return (manager ? appointments.findAll() : appointments.findByUser(user)).stream()
                 .filter(a -> status == null || status.isBlank() || "all".equals(status) || AppointmentStatus.current(a).equals(AppointmentStatus.normalize(status)))
                 .filter(a -> com.cpt202.appointment_system.Utils.TextUtil.search(String.valueOf(a.getAid()) + " " + a.getReference() + " " + a.getUser().getUsername() + " " + a.getUser().getName() + " "
                         + (a.getPetName() == null ? a.getPet().getName() : a.getPetName()) + " " + ApiViews.serviceNames(a)).contains(q))
@@ -183,10 +185,15 @@ public class BookingService {
             selected.add(s);
         }
         Set<Integer> included = new HashSet<>();
-        List<AppointmentItem> items = new ArrayList<>();
         for (ServiceType s : selected) {
             Set<Integer> covered = new HashSet<>(); covered.add(s.getSid()); covered.addAll(s.getPackageItems());
             require(Collections.disjoint(included, covered), "Dịch vụ đã có trong gói trọn gói."); included.addAll(covered);
+        }
+        return pricedItems(selected);
+    }
+    private List<AppointmentItem> pricedItems(List<ServiceType> selected) {
+        List<AppointmentItem> items = new ArrayList<>();
+        for (ServiceType s : selected) {
             require(s.getBasicPrice() != null && s.getBasicPrice() > 0 && s.getServiceTime() != null
                     && s.getServiceTime() >= 5 && s.getServiceTime() <= 600, "Giá hoặc thời lượng dịch vụ không hợp lệ.");
             AppointmentItem item = new AppointmentItem(); item.setServiceId(s.getSid()); item.setServiceName(s.getServiceName());

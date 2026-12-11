@@ -4,7 +4,6 @@ import java.sql.Timestamp;
 import java.time.*;
 import java.util.*;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.cpt202.appointment_system.Common.ApiException;
 import com.cpt202.appointment_system.Models.*;
@@ -19,15 +18,20 @@ public class FirebaseBridgeService {
     private final UserRepo users;
     private final PetRepo pets;
     private final ServiceTypeRepo services;
-    public FirebaseBridgeService(FirebaseService firebase, UserRepo users, PetRepo pets, ServiceTypeRepo services) {
+    private final org.springframework.transaction.support.TransactionTemplate transactions;
+    public FirebaseBridgeService(FirebaseService firebase, UserRepo users, PetRepo pets, ServiceTypeRepo services, org.springframework.transaction.PlatformTransactionManager transactionManager) {
         this.firebase = firebase; this.users = users; this.pets = pets; this.services = services;
+        this.transactions = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
     }
-    @Transactional
     public User authenticate(String token) {
         FirebaseService.Identity identity = firebase.verify(token);
         String uid = FirebaseService.key(identity.uid());
-        boolean manager = "manager".equals(firebase.read("roles/" + uid).asText());
-        JsonNode profile = firebase.read("users/" + uid);
+        Map<String, JsonNode> account = firebase.readMany(List.of("roles/" + uid, "users/" + uid));
+        boolean manager = "manager".equals(account.get("roles/" + uid).asText());
+        JsonNode profile = account.get("users/" + uid);
+        return transactions.execute(status -> syncAccount(identity, uid, manager, profile));
+    }
+    private User syncAccount(FirebaseService.Identity identity, String uid, boolean manager, JsonNode profile) {
         User user = users.findByFirebaseUid(uid).orElse(null);
         if (user == null) {
             // Never merge by email alone: an existing SQL account must be linked by an administrator.
@@ -68,15 +72,7 @@ public class FirebaseBridgeService {
         JsonNode data = firebase.read("services/" + id);
         require(!data.isNull() && data.path("active").asBoolean(false), "Dịch vụ không tồn tại hoặc đã tạm ngưng.");
         ServiceType service = services.findByFirebaseKey(id).orElseGet(ServiceType::new);
-        service.setFirebaseKey(id); service.setServiceName(text(data, "name", 60)); service.setCategory(text(data, "category", 40));
-        service.setBasicPrice(integer(data, "price", 1, 999999999)); service.setServiceTime(integer(data, "duration", 5, 600));
-        service.setActive(true); service.setDescription(data.path("description").asText("")); service.setImageURL(data.path("imageURL").asText(""));
-        service.setVeterinary("Sức khỏe".equals(service.getCategory()));
-        service.setDiscountPercent(data.has("discountPercent") ? integer(data, "discountPercent", 0, 100) : 0);
-        try {
-            service.setPromotionStart(data.has("promotionStart") ? LocalDate.parse(data.get("promotionStart").asText()) : null);
-            service.setPromotionEnd(data.has("promotionEnd") ? LocalDate.parse(data.get("promotionEnd").asText()) : null);
-        } catch (java.time.format.DateTimeParseException e) { throw new ApiException(400, "Ngày ưu đãi không hợp lệ."); }
+        readService(service, id, data);
         JsonNode members = data.path("packageItems");
         require(members.isMissingNode() || members.isObject(), "Danh sách dịch vụ trong gói không hợp lệ.");
         require(!packageMember || members.size() == 0, "Không lồng gói dịch vụ.");
@@ -92,6 +88,60 @@ public class FirebaseBridgeService {
         }
         service.getPackageItems().clear(); service.getPackageItems().addAll(included);
         return services.saveAndFlush(service);
+    }
+    private void readService(ServiceType service, String id, JsonNode data) {
+        service.setFirebaseKey(id); service.setServiceName(text(data, "name", 60)); service.setCategory(text(data, "category", 40));
+        service.setBasicPrice(integer(data, "price", 1, 999999999)); service.setServiceTime(integer(data, "duration", 5, 600));
+        service.setActive(true); service.setDescription(data.path("description").asText("")); service.setImageURL(data.path("imageURL").asText(""));
+        service.setVeterinary("Sức khỏe".equals(service.getCategory()));
+        service.setDiscountPercent(data.has("discountPercent") ? integer(data, "discountPercent", 0, 100) : 0);
+        try {
+            service.setPromotionStart(data.has("promotionStart") ? LocalDate.parse(data.get("promotionStart").asText()) : null);
+            service.setPromotionEnd(data.has("promotionEnd") ? LocalDate.parse(data.get("promotionEnd").asText()) : null);
+        } catch (java.time.format.DateTimeParseException e) { throw new ApiException(400, "Ngày ưu đãi không hợp lệ."); }
+    }
+    /** Quote preview has no SQL writes and no schedule locks; create/edit re-read Firebase. */
+    public List<ServiceType> preview(User user, BookingForm form) {
+        String uid = FirebaseService.key(user.getFirebaseUid()), petId = FirebaseService.key(form.getFirebasePetId());
+        List<String> ids = form.getFirebaseServiceIds();
+        require(ids != null && !ids.isEmpty() && ids.size() <= 20 && new HashSet<>(ids).size() == ids.size(), "Chọn từ 1 đến 20 dịch vụ, không trùng.");
+        List<String> paths = new ArrayList<>(); String petPath = "pets/" + uid + "/" + petId;
+        paths.add(petPath);
+        for (String id : ids) paths.add("services/" + FirebaseService.key(id));
+        Map<String, JsonNode> data = firebase.readMany(paths);
+        JsonNode pet = data.get(petPath);
+        if (pet.isNull() || !uid.equals(pet.path("ownerId").asText())) throw new ApiException(404, "Không tìm thấy thú cưng của bạn.");
+        Set<String> members = new LinkedHashSet<>();
+        for (String id : ids) for (String child : packageMembers(id, data.get("services/" + id))) members.add(child);
+        Map<String, JsonNode> children = firebase.readMany(members.stream().map(id -> "services/" + id).toList());
+        Set<String> covered = new HashSet<>(); List<ServiceType> selected = new ArrayList<>();
+        for (String id : ids) {
+            JsonNode source = data.get("services/" + id); ServiceType service = new ServiceType();
+            require(!source.isNull() && source.path("active").asBoolean(false), "Dịch vụ không tồn tại hoặc đã tạm ngưng.");
+            readService(service, id, source);
+            require(covered.add(id), "Dịch vụ đã có trong gói trọn gói.");
+            for (String childId : packageMembers(id, source)) {
+                require(covered.add(childId), "Dịch vụ đã có trong gói trọn gói.");
+                JsonNode child = children.get("services/" + childId);
+                require(!child.isNull() && child.path("active").asBoolean(false), "Dịch vụ trong gói không tồn tại hoặc đã tạm ngưng.");
+                require(packageMembers(childId, child).isEmpty(), "Không lồng gói dịch vụ.");
+                ServiceType member = new ServiceType(); readService(member, childId, child);
+                require(Objects.equals(service.getVeterinary(), member.getVeterinary()), "Gói không được trộn khám thú y với chăm sóc.");
+            }
+            selected.add(service);
+        }
+        return selected;
+    }
+    private List<String> packageMembers(String id, JsonNode data) {
+        JsonNode members = data.path("packageItems");
+        require(members.isMissingNode() || members.isObject(), "Danh sách dịch vụ trong gói không hợp lệ.");
+        require(members.size() <= 20, "Gói tối đa 20 dịch vụ.");
+        List<String> ids = new ArrayList<>();
+        members.fields().forEachRemaining(entry -> {
+            require(!entry.getKey().equals(id) && entry.getValue().isBoolean() && entry.getValue().booleanValue(), "Thành phần gói không hợp lệ.");
+            ids.add(FirebaseService.key(entry.getKey()));
+        });
+        return ids;
     }
     private String text(JsonNode data, String field, int max) {
         JsonNode value = data.path(field); require(value.isTextual() && !value.asText().isBlank() && value.asText().length() <= max, "Dữ liệu Firebase không hợp lệ: " + field);

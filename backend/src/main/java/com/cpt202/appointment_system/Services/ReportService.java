@@ -22,7 +22,9 @@ public class ReportService {
         }
         ApiException.require(from == null && to == null || from != null && to != null && !from.isAfter(to), "Khoảng ngày không hợp lệ.");
         final LocalDate start = from, end = to;
-        return appointments.findAll().stream().filter(a -> {
+        return (start == null ? appointments.findAll() : appointments.findByStartTimeGreaterThanEqualAndStartTimeLessThan(
+                java.sql.Timestamp.from(start.atStartOfDay(ApiViews.ZONE).toInstant()),
+                java.sql.Timestamp.from(end.plusDays(1).atStartOfDay(ApiViews.ZONE).toInstant()))).stream().filter(a -> {
             LocalDate date = a.getStartTime().toInstant().atZone(ApiViews.ZONE).toLocalDate();
             return start == null || !date.isBefore(start) && !date.isAfter(end);
         }).sorted(Comparator.comparing(Appointment::getStartTime)).collect(Collectors.toList());

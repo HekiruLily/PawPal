@@ -19,3 +19,15 @@ coverage/
 # Local AI assistant instructions
 AGENTS.md
 .agents/
+
+# Other local AI tooling
+CLAUDE.md
+GEMINI.md
+.codex/
+.claude/
+.cursor/
+.cursorrules
+.windsurf/
+.windsurfrules
+.github/copilot-instructions.md
+.github/instructions/

@@ -69,6 +69,21 @@ public class FirebaseService {
             throw new ApiException(401, "Token Firebase không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.");
         }
     }
+    private final java.util.concurrent.ExecutorService readers = java.util.concurrent.Executors.newFixedThreadPool(8);
+    public Map<String, JsonNode> readMany(Collection<String> paths) {
+        Map<String, java.util.concurrent.CompletableFuture<JsonNode>> pending = new LinkedHashMap<>();
+        for (String path : new LinkedHashSet<>(paths))
+            pending.put(path, java.util.concurrent.CompletableFuture.supplyAsync(() -> read(path), readers));
+        Map<String, JsonNode> values = new LinkedHashMap<>();
+        try {
+            for (var entry : pending.entrySet()) values.put(entry.getKey(), entry.getValue().join());
+            return values;
+        } catch (java.util.concurrent.CompletionException e) {
+            pending.values().forEach(task -> task.cancel(true));
+            if (e.getCause() instanceof ApiException) throw (ApiException) e.getCause();
+            throw new ApiException(503, "Không đọc được Firebase. Hãy thử lại.");
+        }
+    }
     public JsonNode read(String path) { return exchange("GET", path, null); }
     public void write(String path, Object value) { exchange("PUT", path, value); }
     public void remove(String path) { exchange("DELETE", path, null); }
@@ -92,5 +107,5 @@ public class FirebaseService {
             Thread.currentThread().interrupt(); throw new ApiException(503, "Yêu cầu Firebase bị gián đoạn. Hãy thử lại.");
         } catch (Exception e) { throw new ApiException(503, "Không đọc/ghi được Firebase. Chưa thể xác nhận thao tác."); }
     }
-    @PreDestroy public synchronized void close() { if (app != null) app.delete(); }
+    @PreDestroy public synchronized void close() { readers.shutdownNow(); if (app != null) app.delete(); }
 }
