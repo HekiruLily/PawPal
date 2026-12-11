@@ -115,6 +115,12 @@
         },
         "$other": {
           ".validate": false
+        },
+        "packageItems": {
+          ".validate": "newData.hasChildren()",
+          "$memberId": {
+            ".validate": "$memberId !== $serviceId && newData.val() === true && root.child('services').child($memberId).exists() && !root.child('services').child($memberId).child('packageItems').exists()"
+          }
         }
       }
     }

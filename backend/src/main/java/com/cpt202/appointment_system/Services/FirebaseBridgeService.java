@@ -59,22 +59,39 @@ public class FirebaseBridgeService {
         form.setPetId(pets.saveAndFlush(pet).getPid());
         List<Integer> ids = new ArrayList<>();
         for (String id : form.getFirebaseServiceIds().stream().sorted().toList()) {
-            FirebaseService.key(id);
-            JsonNode data = firebase.read("services/" + id);
-            require(!data.isNull() && data.path("active").asBoolean(false), "Dịch vụ không tồn tại hoặc đã tạm ngưng.");
-            ServiceType service = services.findByFirebaseKey(id).orElseGet(ServiceType::new);
-            service.setFirebaseKey(id); service.setServiceName(text(data, "name", 60)); service.setCategory(text(data, "category", 40));
-            service.setBasicPrice(integer(data, "price", 1, 999999999)); service.setServiceTime(integer(data, "duration", 5, 600));
-            service.setActive(true); service.setDescription(data.path("description").asText("")); service.setImageURL(data.path("imageURL").asText(""));
-            service.setVeterinary("Sức khỏe".equals(service.getCategory()));
-            service.setDiscountPercent(data.has("discountPercent") ? integer(data, "discountPercent", 0, 100) : 0);
-            try {
-                service.setPromotionStart(data.has("promotionStart") ? LocalDate.parse(data.get("promotionStart").asText()) : null);
-                service.setPromotionEnd(data.has("promotionEnd") ? LocalDate.parse(data.get("promotionEnd").asText()) : null);
-            } catch (java.time.format.DateTimeParseException e) { throw new ApiException(400, "Ngày ưu đãi không hợp lệ."); }
-            ids.add(services.saveAndFlush(service).getSid());
+            ids.add(syncService(id, false).getSid());
         }
         form.setServiceIds(ids);
+    }
+    private ServiceType syncService(String id, boolean packageMember) {
+        FirebaseService.key(id);
+        JsonNode data = firebase.read("services/" + id);
+        require(!data.isNull() && data.path("active").asBoolean(false), "Dịch vụ không tồn tại hoặc đã tạm ngưng.");
+        ServiceType service = services.findByFirebaseKey(id).orElseGet(ServiceType::new);
+        service.setFirebaseKey(id); service.setServiceName(text(data, "name", 60)); service.setCategory(text(data, "category", 40));
+        service.setBasicPrice(integer(data, "price", 1, 999999999)); service.setServiceTime(integer(data, "duration", 5, 600));
+        service.setActive(true); service.setDescription(data.path("description").asText("")); service.setImageURL(data.path("imageURL").asText(""));
+        service.setVeterinary("Sức khỏe".equals(service.getCategory()));
+        service.setDiscountPercent(data.has("discountPercent") ? integer(data, "discountPercent", 0, 100) : 0);
+        try {
+            service.setPromotionStart(data.has("promotionStart") ? LocalDate.parse(data.get("promotionStart").asText()) : null);
+            service.setPromotionEnd(data.has("promotionEnd") ? LocalDate.parse(data.get("promotionEnd").asText()) : null);
+        } catch (java.time.format.DateTimeParseException e) { throw new ApiException(400, "Ngày ưu đãi không hợp lệ."); }
+        JsonNode members = data.path("packageItems");
+        require(members.isMissingNode() || members.isObject(), "Danh sách dịch vụ trong gói không hợp lệ.");
+        require(!packageMember || members.size() == 0, "Không lồng gói dịch vụ.");
+        require(members.size() <= 20, "Gói tối đa 20 dịch vụ.");
+        Set<Integer> included = new HashSet<>();
+        Iterator<Map.Entry<String, JsonNode>> entries = members.fields();
+        while (entries.hasNext()) {
+            Map.Entry<String, JsonNode> entry = entries.next();
+            require(!entry.getKey().equals(id) && entry.getValue().isBoolean() && entry.getValue().booleanValue(), "Thành phần gói không hợp lệ.");
+            ServiceType child = syncService(entry.getKey(), true);
+            require(Objects.equals(service.getVeterinary(), child.getVeterinary()), "Gói không được trộn khám thú y với chăm sóc.");
+            included.add(child.getSid());
+        }
+        service.getPackageItems().clear(); service.getPackageItems().addAll(included);
+        return services.saveAndFlush(service);
     }
     private String text(JsonNode data, String field, int max) {
         JsonNode value = data.path(field); require(value.isTextual() && !value.asText().isBlank() && value.asText().length() <= max, "Dữ liệu Firebase không hợp lệ: " + field);

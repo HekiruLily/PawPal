@@ -79,6 +79,39 @@ class FirebaseBridgeIntegrationTest {
         verify(firebase).remove(appointments.findAll().get(0).getFirebaseLockKey());
         assertEquals(2, login.loginUser("alice@pawpal.test", "!FIREBASE_ONLY!"));
     }
+    @Test void appointmentTimestampChangesOnCancellation() throws Exception {
+        JsonNode created = send("/Appointment/api/appointments");
+        Instant initial = Instant.parse(created.path("updatedAt").asText());
+        Thread.sleep(5);
+        JsonNode cancelled = json.readTree(mvc.perform(post("/Appointment/api/appointments/" + created.path("aid").asInt()
+                + "/cancel?version=" + created.path("version").asInt()).header("Authorization", "Bearer valid"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("data");
+        assertTrue(Instant.parse(cancelled.path("updatedAt").asText()).isAfter(initial));
+        assertEquals("cancelled", cancelled.path("status").asText());
+    }
+    @Test void firebasePackageRejectsDuplicateMemberAndClearsRemovedMembership() throws Exception {
+        when(firebase.read("services/-package")).thenReturn(json.readTree("{\"name\":\"Package\",\"category\":\"Spa\",\"price\":420000,\"duration\":150,\"active\":true,\"packageItems\":{\"-service\":true}}"));
+        String combined = body().replace("[\"-service\"]", "[\"-package\",\"-service\"]");
+        mvc.perform(post("/Appointment/api/quote").header("Authorization", "Bearer valid")
+                .contentType(MediaType.APPLICATION_JSON).content(combined)).andExpect(status().isBadRequest());
+        String single = body().replace("-service", "-package");
+        mvc.perform(post("/Appointment/api/quote").header("Authorization", "Bearer valid")
+                .contentType(MediaType.APPLICATION_JSON).content(single)).andExpect(status().isOk());
+
+        when(firebase.read("services/-package")).thenReturn(json.readTree("{\"name\":\"Package\",\"category\":\"Spa\",\"price\":420000,\"duration\":150,\"active\":true}"));
+        mvc.perform(post("/Appointment/api/quote").header("Authorization", "Bearer valid")
+                .contentType(MediaType.APPLICATION_JSON).content(combined)).andExpect(status().isOk());
+    }
+    @Test void firebasePackageRejectsSelfAndNestedPackages() throws Exception {
+        when(firebase.read("services/-package")).thenReturn(json.readTree("{\"name\":\"Package\",\"category\":\"Spa\",\"price\":420000,\"duration\":150,\"active\":true,\"packageItems\":{\"-package\":true}}"));
+        String single = body().replace("-service", "-package");
+        mvc.perform(post("/Appointment/api/quote").header("Authorization", "Bearer valid")
+                .contentType(MediaType.APPLICATION_JSON).content(single)).andExpect(status().isBadRequest());
+        when(firebase.read("services/-package")).thenReturn(json.readTree("{\"name\":\"Package\",\"category\":\"Spa\",\"price\":420000,\"duration\":150,\"active\":true,\"packageItems\":{\"-service\":true}}"));
+        when(firebase.read("services/-service")).thenReturn(json.readTree("{\"name\":\"Nested\",\"category\":\"Spa\",\"price\":180000,\"duration\":60,\"active\":true,\"packageItems\":{\"-package\":true}}"));
+        mvc.perform(post("/Appointment/api/quote").header("Authorization", "Bearer valid")
+                .contentType(MediaType.APPLICATION_JSON).content(single)).andExpect(status().isBadRequest());
+    }
     @Test void managerRoleIsReadFromTrustedFirebaseEveryRequestAndBadTokenCannotBorrowCookie() throws Exception {
         manager = true;
         mvc.perform(get("/maintain/api/groomers").header("Authorization", "Bearer valid")).andExpect(status().isOk());

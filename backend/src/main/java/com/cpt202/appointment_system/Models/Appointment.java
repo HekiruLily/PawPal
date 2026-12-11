@@ -17,6 +17,12 @@ import lombok.Data;
 @Data
 @Entity
 public class Appointment {
+    private java.time.Instant updatedAt;
+
+    @javax.persistence.PrePersist
+    @javax.persistence.PreUpdate
+    private void markUpdated() { updatedAt = java.time.Instant.now(); }
+
     @Column(length = 512)
     private String firebaseLockKey;
     @javax.persistence.Version

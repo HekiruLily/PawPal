@@ -11,6 +11,7 @@ export type Appointment = {
   aid: number;
   reference?: string;
   version: number;
+  updatedAt?: string;
   status: AppointmentStatus;
   startTime: string;
   endTime?: string;

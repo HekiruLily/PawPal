@@ -23,6 +23,7 @@ export type ServiceItem = Omit<ServiceDraft, 'price' | 'duration'> & {
   price: number;
   duration: number;
   revision: number;
+  packageItems?: Record<string, true>;
   discountPercent?: number;
   promotionStart?: string;
   promotionEnd?: string;
@@ -50,6 +51,7 @@ export async function saveService(draft: ServiceDraft, existing?: ServiceItem) {
   }
   const database = getFirebase().database;
   const value = {
+    ...(existing?.packageItems ? { packageItems: existing.packageItems } : {}),
     ...(existing?.discountPercent !== undefined
       ? { discountPercent: existing.discountPercent }
       : {}),

@@ -42,4 +42,6 @@ cd ../backend
 .\mvnw.cmd verify
 ```
 
-Đợt đóng gói này backend có 77 test chạy thành công. Script khởi động đã kiểm tra cú pháp; kiểm tra điều kiện môi trường dừng ở Docker Engine đang tắt, chưa thử khởi động trọn bộ hoặc tải mới/cài từ đầu trên máy thành viên khác. Không kèm sẵn APK, Android SDK, Docker hoặc khóa riêng. Hướng dẫn hiện tại dành cho Windows/Android; build iOS cần macOS.
+Đợt đóng gói này backend có 80 test chạy thành công. Script khởi động đã kiểm tra cú pháp; kiểm tra điều kiện môi trường dừng ở Docker Engine đang tắt, chưa thử khởi động trọn bộ hoặc tải mới/cài từ đầu trên máy thành viên khác. Không kèm sẵn APK, Android SDK, Docker hoặc khóa riêng. Hướng dẫn hiện tại dành cho Windows/Android; build iOS cần macOS.
+
+Hai bổ sung updatedAt và thành phần gói đã được kiểm tra trên Firebase cloud + MySQL Docker thật ngày 11/12/2026; xem mục 13 trong PawPal-develop/FIREBASE_SETUP.md.

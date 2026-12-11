@@ -273,3 +273,21 @@ Lượt build đầu bị Windows khóa JAR đang chạy; đã dừng tiến tr�
 Dịch vụ tạo riêng qua UI được giữ tạm ngưng: `services/-P7FthHrtXvja9U8Sqkh` (`QA UI service edited`, 127000 đồng/40 phút). Dịch vụ mẫu `qa1125_s01` vẫn 180000 đồng/60 phút, đang mở; `QA UI updated` được khôi phục 123000 đồng/30 phút và tạm ngưng. Firebase được đọc lại độc lập tại checkpoint `full-recheck-final` trong `manager-ui-cloud-checkpoints.json`. Lịch có sẵn ngoài QA không bị sửa/hủy.
 
 Giới hạn: Cloudinary còn thiếu cấu hình nên chưa kiểm tra upload thật; phản hồi bình luận chưa có backend nghiệp vụ; CSV chỉ nghiệm thu mở bảng chia sẻ native/xem dữ liệu, không gửi sang ứng dụng hay người nhận bên ngoài. Hoàn thành/hết hạn và doanh thu khi hoàn thành được kiểm tra trong database test, không tự lùi thời gian hoặc tạo doanh thu QA giả trên database thật. Chưa kiểm tra iOS, thiết bị ARM, mất mạng lâu dài hoặc triển khai Internet. Dữ liệu Firebase cũ vẫn liên kết khi sử dụng backend, chưa nhập hàng loạt.
+
+
+## 13. Thời điểm cập nhật lịch và thành phần gói dịch vụ — 11/12/2026
+
+- API lịch trả `updatedAt` dạng chuỗi ISO UTC, do JPA ghi khi tạo/cập nhật. Lịch cũ chưa có giá trị trả thời điểm tạo làm giá trị dự phòng; không suy diễn lịch sử cập nhật cũ.
+- Firebase `services/{serviceId}/packageItems` là object `{ "idDichVuThanhPhan": true }`, tối đa 20 thành phần được backend kiểm tra. Không khai báo trường này cho dịch vụ lẻ. Manager được ghi theo Rules; không tự chứa chính nó, tham chiếu dịch vụ không tồn tại hoặc lồng gói. Backend kiểm tra lại và không trộn khám thú y với chăm sóc.
+- Ví dụ gói QA có thể khai báo `packageItems: {"qa1125_s01": true, "qa1125_s02": true, "qa1125_s03": true, "qa1125_s04": true}` nếu đúng các dịch vụ thành phần. Đây là ví dụ cấu hình, chưa ghi vào Firebase cloud.
+- Backend đọc các ID Firebase và đồng bộ thành `ServiceType.packageItems`/`service_package_item`, không hardcode ID demo. Chọn gói cùng thành phần bị từ chối; bỏ thành phần khỏi Firebase thì quan hệ SQL được cập nhật ở lần đọc báo giá tiếp theo. Chỉnh giá/thời lượng hoặc tạm ngưng qua frontend vẫn giữ nguyên thành phần gói hiện có.
+- Kiểm tra: Maven verify 80 test; Jest 51 test; RTDB Emulator 13 test; TypeScript và ESLint các file TS thay đổi đạt. Backend dùng H2 và gateway Firebase mock trong test tích hợp; Rules dùng Emulator. Chưa thử lại MySQL/Firebase cloud, chưa deploy Rules mới và chưa sửa danh mục cloud. Cần triển khai Rules theo mục 2 và cấu hình packageItems cho gói thực tế trước khi dùng trên cloud. Profile Docker hiện dùng ddl-auto=update để thêm cột updated_at khi backend mới khởi động; chưa xác nhận thay đổi trên MySQL đang chạy.
+
+
+### Triển khai cloud và kiểm tra MySQL thật — 11/12/2026
+
+- Đã triển khai database.rules.json lên project pawpal-e40a5, đọc lại Rules để xác nhận khớp file nguồn.
+- Đã cấu hình services/qa1125_s07/packageItems gồm qa1125_s01, qa1125_s02, qa1125_s03, qa1125_s04. Giữ nguyên tên, giá, thời lượng, trạng thái và ảnh; revision tăng khi cấu hình gói.
+- 8 checkpoint cloud/MySQL thật đều đạt: Rules chặn khách ghi gói và gói tự chứa; manager ghi gói hợp lệ; báo giá chấp nhận gói riêng/chặn chọn trùng thành phần; tạo lịch có updatedAt; sửa lịch tăng updatedAt; manager xác nhận tăng updatedAt; hủy lịch tăng updatedAt và đọc lại API khớp MySQL; giải phóng chỉ mục Firebase khi hủy.
+- Đối chiếu SQL trực tiếp: lịch QA đã hủy có updated_at; gói có đúng 4 bản ghi service_package_item. Thú cưng thử đã xóa, lịch QA giữ trạng thái cancelled để có bằng chứng, không tạo doanh thu hoàn thành. Không sửa lịch hoặc hồ sơ cá nhân khác.
+- Backend JAR mới chạy profile docker với MySQL Docker thật; không phải H2/Emulator ở lượt này. Báo cáo máy cục bộ: ../_pawpal_audit_tmp/package-live-result.json (không đưa dữ liệu kiểm tra/khóa/token lên Git). Không kiểm tra lại giao diện Android trong lượt triển khai này.

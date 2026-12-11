@@ -320,3 +320,11 @@ test('actual pet and service modules work against rules, including a cold transa
     }
   }
 });
+
+test('package membership requires manager, real members and no self or nested package', async () => {
+  await assertSucceeds(set(ref(db('manager'), 'services/pkg'), {...service, packageItems: {s1: true}}));
+  await assertFails(set(ref(db('alice'), 'services/forged'), {...service, packageItems: {s1: true}}));
+  for (const packageItems of [{bad: true}, {self: true}, {s1: false}, {pkg: true}]) {
+    await assertFails(set(ref(db('manager'), 'services/self'), {...service, packageItems}));
+  }
+});

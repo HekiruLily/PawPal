@@ -186,3 +186,13 @@ describe('unsigned image upload', () => {
     ).rejects.toThrow('Không thể tải ảnh');
   });
 });
+
+test('editing a service preserves its package membership', async () => {
+  (get as jest.Mock).mockResolvedValue({ exists: () => true, val: () => ({revision: 2}) });
+  (runTransaction as jest.Mock).mockImplementation(async (_ref, change) => {
+    const updated = change({revision: 2});
+    expect(updated.packageItems).toEqual({bath: true});
+    return {committed: true};
+  });
+  await saveService(service, {...service, id: 'pkg', price: 180000, duration: 60, revision: 2, packageItems: {bath: true}});
+});

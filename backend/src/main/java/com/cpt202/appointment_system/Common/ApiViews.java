@@ -29,6 +29,7 @@ public final class ApiViews {
     public static Map<String, Object> appointment(Appointment a) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("aid", a.getAid()); m.put("reference", a.getReference() == null ? "PP-" + a.getAid() : a.getReference());
+        m.put("updatedAt", a.getUpdatedAt() == null ? (a.getCreateTime() == null ? null : a.getCreateTime().toInstant().toString()) : a.getUpdatedAt().toString());
         m.put("version", a.getVersion()); m.put("userId", a.getUser().getUid());
         m.put("customerName", a.getUser().getName() == null ? a.getUser().getUsername() : a.getUser().getName());
         m.put("petId", a.getPet().getPid()); m.put("petName", a.getPetName() == null ? a.getPet().getName() : a.getPetName());
