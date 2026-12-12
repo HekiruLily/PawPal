@@ -28,12 +28,14 @@ public class FirebaseBookingService {
         if (user.getFirebaseUid() == null) return null;
         String path = "petBookings/" + FirebaseService.key(user.getFirebaseUid()) + "/" + FirebaseService.key(form.getFirebasePetId())
                 + "/" + lockPrefix() + UUID.randomUUID().toString().replace("-", "");
-        // Register first: even a timed-out PUT might have reached Firebase.
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override public void afterCompletion(int status) { if (status != STATUS_COMMITTED) removeSafely(path); }
-        });
-        firebase.write(path, Map.of("createdAt", Instant.now().toEpochMilli()));
+        try { firebase.write(path, Map.of("createdAt", Instant.now().toEpochMilli())); }
+        catch (RuntimeException e) { removeSafely(path); throw e; }
         return path;
+    }
+    public <T> T reserved(User user, BookingForm form, java.util.function.Function<String, T> work) {
+        String path = reserve(user, form);
+        try { return work.apply(path); }
+        catch (RuntimeException | Error e) { if (path != null) removeSafely(path); throw e; }
     }
     public void releaseAfterCommit(String path) {
         if (path == null) return;

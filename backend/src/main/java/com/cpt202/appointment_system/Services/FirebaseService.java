@@ -69,19 +69,34 @@ public class FirebaseService {
             throw new ApiException(401, "Token Firebase không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.");
         }
     }
-    private final java.util.concurrent.ExecutorService readers = java.util.concurrent.Executors.newFixedThreadPool(8);
+    @Value("${pawpal.firebase.read-timeout-ms:8000}") private long readTimeoutMs = 8000;
+    private final java.util.concurrent.ThreadPoolExecutor readers = new java.util.concurrent.ThreadPoolExecutor(
+            8, 8, 0L, java.util.concurrent.TimeUnit.MILLISECONDS, new java.util.concurrent.ArrayBlockingQueue<>(128),
+            new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
     public Map<String, JsonNode> readMany(Collection<String> paths) {
-        Map<String, java.util.concurrent.CompletableFuture<JsonNode>> pending = new LinkedHashMap<>();
-        for (String path : new LinkedHashSet<>(paths))
-            pending.put(path, java.util.concurrent.CompletableFuture.supplyAsync(() -> read(path), readers));
-        Map<String, JsonNode> values = new LinkedHashMap<>();
+        Map<String, java.util.concurrent.Future<JsonNode>> pending = new LinkedHashMap<>();
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(readTimeoutMs);
+        boolean complete = false;
         try {
-            for (var entry : pending.entrySet()) values.put(entry.getKey(), entry.getValue().join());
-            return values;
-        } catch (java.util.concurrent.CompletionException e) {
-            pending.values().forEach(task -> task.cancel(true));
+            for (String path : new LinkedHashSet<>(paths)) pending.put(path, readers.submit(() -> read(path)));
+            Map<String, JsonNode> values = new LinkedHashMap<>();
+            for (var entry : pending.entrySet()) {
+                long remaining = deadline - System.nanoTime();
+                if (remaining <= 0) throw new java.util.concurrent.TimeoutException();
+                values.put(entry.getKey(), entry.getValue().get(remaining, java.util.concurrent.TimeUnit.NANOSECONDS));
+            }
+            complete = true; return values;
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            throw new ApiException(503, "Firebase đang quá tải. Hãy thử lại sau.");
+        } catch (java.util.concurrent.TimeoutException e) {
+            throw new ApiException(503, "Đọc Firebase quá thời gian. Hãy thử lại.");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt(); throw new ApiException(503, "Yêu cầu Firebase bị gián đoạn.");
+        } catch (java.util.concurrent.ExecutionException e) {
             if (e.getCause() instanceof ApiException) throw (ApiException) e.getCause();
             throw new ApiException(503, "Không đọc được Firebase. Hãy thử lại.");
+        } finally {
+            if (!complete) { pending.values().forEach(task -> task.cancel(true)); readers.purge(); }
         }
     }
     public JsonNode read(String path) { return exchange("GET", path, null); }

@@ -46,48 +46,55 @@ public class FirebaseBridgeService {
         user.setPhoneNumber(profile.path("phoneNumber").asText(null)); user.setAddress(profile.path("address").asText(null));
         return users.saveAndFlush(user);
     }
-    public void selection(User user, BookingForm form) {
+    public record Selection(JsonNode pet, Map<String, JsonNode> services) {}
+    public Selection prepare(User user, BookingForm form) {
         if (user.getFirebaseUid() == null) {
-            require(form.getFirebasePetId() == null && form.getFirebaseServiceIds() == null, "Đăng nhập Firebase để dùng hồ sơ này."); return;
+            require(form.getFirebasePetId() == null && form.getFirebaseServiceIds() == null, "Đăng nhập Firebase để dùng hồ sơ này.");
+            return null;
         }
         String uid = FirebaseService.key(user.getFirebaseUid()), petId = FirebaseService.key(form.getFirebasePetId());
-        require(form.getFirebaseServiceIds() != null && !form.getFirebaseServiceIds().isEmpty() && form.getFirebaseServiceIds().size() <= 20
-                && new HashSet<>(form.getFirebaseServiceIds()).size() == form.getFirebaseServiceIds().size(), "Chọn từ 1 đến 20 dịch vụ, không trùng.");
-        JsonNode source = firebase.read("pets/" + uid + "/" + petId);
-        if (source.isNull() || !uid.equals(source.path("ownerId").asText())) throw new ApiException(404, "Không tìm thấy thú cưng của bạn.");
+        List<String> ids = form.getFirebaseServiceIds();
+        require(ids != null && !ids.isEmpty() && ids.size() <= 20 && new HashSet<>(ids).size() == ids.size(), "Chọn từ 1 đến 20 dịch vụ, không trùng.");
+        List<String> paths = new ArrayList<>(); String petPath = "pets/" + uid + "/" + petId;
+        paths.add(petPath);
+        for (String id : ids) paths.add("services/" + FirebaseService.key(id));
+        Map<String, JsonNode> data = firebase.readMany(paths);
+        JsonNode pet = data.get(petPath);
+        if (pet.isNull() || !uid.equals(pet.path("ownerId").asText())) throw new ApiException(404, "Không tìm thấy thú cưng của bạn.");
+        Set<String> members = new LinkedHashSet<>();
+        for (String id : ids) members.addAll(packageMembers(id, data.get("services/" + id)));
+        List<String> missing = members.stream().map(id -> "services/" + id).filter(path -> !data.containsKey(path)).toList();
+        data.putAll(firebase.readMany(missing));
+        Selection selection = new Selection(pet, data);
+        preview(form, selection); // Validate all members before acquiring SQL schedule locks.
+        return selection;
+    }
+    /** Apply an already validated request snapshot. No network I/O under SQL locks. */
+    public void selection(User user, BookingForm form, Selection prepared) {
+        if (prepared == null) return;
+        String uid = FirebaseService.key(user.getFirebaseUid()), petId = FirebaseService.key(form.getFirebasePetId());
+        JsonNode source = prepared.pet();
         Pet pet = pets.findByFirebaseKey(uid + "/" + petId).orElseGet(Pet::new);
         pet.setFirebaseKey(uid + "/" + petId); pet.setUser(user); pet.setDeleted(false);
         pet.setName(text(source, "name", 40)); pet.setType(text(source, "species", 50)); pet.setSize(text(source, "size", 10));
         pet.setBreed(source.path("breed").asText("")); pet.setAge(source.path("age").asInt()); pet.setGender(source.path("gender").asText(""));
         pet.setNotes(source.path("notes").asText("")); pet.setImageURL(source.path("imageURL").asText(""));
         form.setPetId(pets.saveAndFlush(pet).getPid());
+        Map<String, ServiceType> linked = new HashMap<>();
+        List<String> keys = prepared.services().keySet().stream().filter(path -> path.startsWith("services/"))
+                .map(path -> path.substring("services/".length())).toList();
+        services.findByFirebaseKeyIn(keys).forEach(service -> linked.put(service.getFirebaseKey(), service));
         List<Integer> ids = new ArrayList<>();
-        for (String id : form.getFirebaseServiceIds().stream().sorted().toList()) {
-            ids.add(syncService(id, false).getSid());
-        }
+        for (String id : form.getFirebaseServiceIds().stream().sorted().toList()) ids.add(syncService(id, prepared.services(), linked).getSid());
         form.setServiceIds(ids);
     }
-    private ServiceType syncService(String id, boolean packageMember) {
-        FirebaseService.key(id);
-        JsonNode data = firebase.read("services/" + id);
-        require(!data.isNull() && data.path("active").asBoolean(false), "Dịch vụ không tồn tại hoặc đã tạm ngưng.");
-        ServiceType service = services.findByFirebaseKey(id).orElseGet(ServiceType::new);
-        readService(service, id, data);
-        JsonNode members = data.path("packageItems");
-        require(members.isMissingNode() || members.isObject(), "Danh sách dịch vụ trong gói không hợp lệ.");
-        require(!packageMember || members.size() == 0, "Không lồng gói dịch vụ.");
-        require(members.size() <= 20, "Gói tối đa 20 dịch vụ.");
+    private ServiceType syncService(String id, Map<String, JsonNode> data, Map<String, ServiceType> linked) {
+        ServiceType service = linked.computeIfAbsent(id, key -> new ServiceType());
+        readService(service, id, data.get("services/" + id));
         Set<Integer> included = new HashSet<>();
-        Iterator<Map.Entry<String, JsonNode>> entries = members.fields();
-        while (entries.hasNext()) {
-            Map.Entry<String, JsonNode> entry = entries.next();
-            require(!entry.getKey().equals(id) && entry.getValue().isBoolean() && entry.getValue().booleanValue(), "Thành phần gói không hợp lệ.");
-            ServiceType child = syncService(entry.getKey(), true);
-            require(Objects.equals(service.getVeterinary(), child.getVeterinary()), "Gói không được trộn khám thú y với chăm sóc.");
-            included.add(child.getSid());
-        }
-        service.getPackageItems().clear(); service.getPackageItems().addAll(included);
-        return services.saveAndFlush(service);
+        for (String child : packageMembers(id, data.get("services/" + id))) included.add(syncService(child, data, linked).getSid());
+        if (!service.getPackageItems().equals(included)) { service.getPackageItems().clear(); service.getPackageItems().addAll(included); }
+        return services.save(service);
     }
     private void readService(ServiceType service, String id, JsonNode data) {
         service.setFirebaseKey(id); service.setServiceName(text(data, "name", 60)); service.setCategory(text(data, "category", 40));
@@ -101,19 +108,10 @@ public class FirebaseBridgeService {
         } catch (java.time.format.DateTimeParseException e) { throw new ApiException(400, "Ngày ưu đãi không hợp lệ."); }
     }
     /** Quote preview has no SQL writes and no schedule locks; create/edit re-read Firebase. */
-    public List<ServiceType> preview(User user, BookingForm form) {
-        String uid = FirebaseService.key(user.getFirebaseUid()), petId = FirebaseService.key(form.getFirebasePetId());
+    public List<ServiceType> preview(User user, BookingForm form) { return preview(form, prepare(user, form)); }
+    public List<ServiceType> preview(BookingForm form, Selection prepared) {
+        Map<String, JsonNode> data = prepared.services();
         List<String> ids = form.getFirebaseServiceIds();
-        require(ids != null && !ids.isEmpty() && ids.size() <= 20 && new HashSet<>(ids).size() == ids.size(), "Chọn từ 1 đến 20 dịch vụ, không trùng.");
-        List<String> paths = new ArrayList<>(); String petPath = "pets/" + uid + "/" + petId;
-        paths.add(petPath);
-        for (String id : ids) paths.add("services/" + FirebaseService.key(id));
-        Map<String, JsonNode> data = firebase.readMany(paths);
-        JsonNode pet = data.get(petPath);
-        if (pet.isNull() || !uid.equals(pet.path("ownerId").asText())) throw new ApiException(404, "Không tìm thấy thú cưng của bạn.");
-        Set<String> members = new LinkedHashSet<>();
-        for (String id : ids) for (String child : packageMembers(id, data.get("services/" + id))) members.add(child);
-        Map<String, JsonNode> children = firebase.readMany(members.stream().map(id -> "services/" + id).toList());
         Set<String> covered = new HashSet<>(); List<ServiceType> selected = new ArrayList<>();
         for (String id : ids) {
             JsonNode source = data.get("services/" + id); ServiceType service = new ServiceType();
@@ -122,7 +120,7 @@ public class FirebaseBridgeService {
             require(covered.add(id), "Dịch vụ đã có trong gói trọn gói.");
             for (String childId : packageMembers(id, source)) {
                 require(covered.add(childId), "Dịch vụ đã có trong gói trọn gói.");
-                JsonNode child = children.get("services/" + childId);
+                JsonNode child = data.get("services/" + childId);
                 require(!child.isNull() && child.path("active").asBoolean(false), "Dịch vụ trong gói không tồn tại hoặc đã tạm ngưng.");
                 require(packageMembers(childId, child).isEmpty(), "Không lồng gói dịch vụ.");
                 ServiceType member = new ServiceType(); readService(member, childId, child);

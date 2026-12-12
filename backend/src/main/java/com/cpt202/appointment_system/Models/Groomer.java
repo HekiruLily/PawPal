@@ -53,7 +53,8 @@ public class Groomer {
     @Column(columnDefinition = "varchar(500)", nullable = true)
     private String specialties;
 
-    @Column(columnDefinition = "boolean default true", nullable = true)
+    @Column(nullable = true)
+    @org.hibernate.annotations.ColumnDefault("true")
     private Boolean acceptingAppointments;
 
 

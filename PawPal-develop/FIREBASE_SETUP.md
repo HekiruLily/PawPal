@@ -291,3 +291,18 @@ Giới hạn: Cloudinary còn thiếu cấu hình nên chưa kiểm tra upload t
 - 8 checkpoint cloud/MySQL thật đều đạt: Rules chặn khách ghi gói và gói tự chứa; manager ghi gói hợp lệ; báo giá chấp nhận gói riêng/chặn chọn trùng thành phần; tạo lịch có updatedAt; sửa lịch tăng updatedAt; manager xác nhận tăng updatedAt; hủy lịch tăng updatedAt và đọc lại API khớp MySQL; giải phóng chỉ mục Firebase khi hủy.
 - Đối chiếu SQL trực tiếp: lịch QA đã hủy có updated_at; gói có đúng 4 bản ghi service_package_item. Thú cưng thử đã xóa, lịch QA giữ trạng thái cancelled để có bằng chứng, không tạo doanh thu hoàn thành. Không sửa lịch hoặc hồ sơ cá nhân khác.
 - Backend JAR mới chạy profile docker với MySQL Docker thật; không phải H2/Emulator ở lượt này. Báo cáo máy cục bộ: ../_pawpal_audit_tmp/package-live-result.json (không đưa dữ liệu kiểm tra/khóa/token lên Git). Không kiểm tra lại giao diện Android trong lượt triển khai này.
+
+
+### Rút ngắn khóa lịch và giới hạn đọc Firebase — 12/12/2026
+
+Backend mới lấy giờ trống bằng snapshot Firebase + đọc SQL, không đồng bộ danh mục hoặc giữ khóa nhân viên. Create/edit ghi chỉ mục bảo vệ và đọc Firebase trước transaction ghi SQL, vẫn đối chiếu báo giá/owner/version/trùng lịch trong đoạn khóa; lỗi sẽ dọn chỉ mục mới. Không đổi Firebase JS SDK, Security Rules hay CRUD thú cưng/dịch vụ của môn học. Firebase Admin readMany có hàng đợi 128 tác vụ/8 worker, thời hạn tổng mỗi batch 8 giây, trả 503 và hủy tác vụ khi quá tải hoặc timeout.
+
+Kiểm tra: 90 backend test, 13 Rules Emulator test; 6 checkpoint Firebase/MySQL thật, gồm 5 yêu cầu tranh một slot chỉ 1 thành công. So sánh 360 request/bản trên 6 API: p95 tổng tại 10 request đồng thời 2363.73 → 582.71 ms; slots 2501.19 → 645.02 ms, không lỗi. Đây là bài đo ngắn trên dữ liệu nhỏ, không phải chứng nhận production. Xem backend/docs/API.md và VERIFICATION.md về page/size, summary=true và giới hạn còn lại. Không thay cấu hình cloud hoặc seed vào luồng ứng dụng trong lượt này.
+
+## 14. Dùng chung MySQL online — 12/12/2026
+
+Backend đã chuyển dữ liệu MySQL Docker sang Enzonic; Spring vẫn chạy trên từng máy. Firebase Auth, RTDB và cấu hình Firebase frontend giữ nguyên. Thú cưng/dịch vụ vẫn dùng Firebase theo yêu cầu môn học, lịch/nhân viên/snapshot tiếp tục lưu MySQL.
+
+Thành viên nhận riêng `backend/.env.mysql-online` từ chủ database, dùng cùng booking scope, rồi chạy backend với profile `online`. Khóa Firebase Admin và đường dẫn tới khóa vẫn cấu hình riêng trên mỗi máy. Launcher gốc hỗ trợ `-Database online` mặc định, không yêu cầu Docker. Xem `backend/docs/SETUP.md` về cấu hình và đổi database; không đưa file mật khẩu/khóa vào app hoặc Git.
+
+Đã nhập/đối chiếu 9 bảng gốc, kiểm tra API trên MySQL online + Firebase thật khi Docker Desktop tắt, 91 backend test đạt. Có kiểm tra quyền, báo cáo/CSV, thời gian lịch, đặt/sửa/xác nhận/hủy, tranh slot và CRUD nhân viên. Độ trễ cloud khác Docker; giữ giới hạn request frontend hiện tại và giới hạn chờ khóa ở backend. Chi tiết/giới hạn tại `backend/docs/VERIFICATION.md`. Không chạy lại UI Android hoặc thay/deploy Rules trong lượt này.

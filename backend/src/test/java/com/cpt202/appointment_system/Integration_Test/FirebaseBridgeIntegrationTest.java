@@ -37,6 +37,7 @@ class FirebaseBridgeIntegrationTest {
     @Autowired LoginService login;
     @Autowired FirebaseBookingService guards;
     @MockBean FirebaseService firebase;
+    @org.springframework.boot.test.mock.mockito.SpyBean FirebaseBridgeService bridge;
     int price;
     boolean active, manager;
     @BeforeEach void setup() throws Exception {
@@ -83,6 +84,36 @@ class FirebaseBridgeIntegrationTest {
         assertEquals("cancelled", appointments.findAll().get(0).getStatus());
         verify(firebase).remove(appointments.findAll().get(0).getFirebaseLockKey());
         assertEquals(2, login.loginUser("alice@pawpal.test", "!FIREBASE_ONLY!"));
+    }
+    @Test void firebaseReadsRunOutsideSqlTransactionsAndSlotsDoNotWriteCatalog() throws Exception {
+        when(firebase.readMany(anyCollection())).thenAnswer(call -> {
+            assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive(), "Firebase reads must not hold SQL transactions/locks");
+            Map<String, JsonNode> result = new LinkedHashMap<>();
+            for (String path : (Collection<String>) call.getArgument(0)) result.put(path, firebase.read(path));
+            return result;
+        });
+        String date = LocalDate.now(ApiViews.ZONE).plusDays(3).toString();
+        mvc.perform(post("/Appointment/api/slots?date=" + date).header("Authorization", "Bearer valid")
+                .contentType(MediaType.APPLICATION_JSON).content(body())).andExpect(status().isOk());
+        assertEquals(0, pets.count()); assertEquals(0, services.count());
+        send("/Appointment/api/appointments");
+        assertEquals(1, appointments.count());
+    }
+    @Test void firebaseFailureDuringPreparationReleasesGuardWithoutSqlWrites() throws Exception {
+        // Auth still succeeds; selection snapshot cannot be read.
+        when(firebase.read("services/-service")).thenThrow(new ApiException(503, "Unavailable"));
+        mvc.perform(post("/Appointment/api/appointments").header("Authorization", "Bearer valid")
+                .contentType(MediaType.APPLICATION_JSON).content(body())).andExpect(status().isServiceUnavailable());
+        assertEquals(0, appointments.count()); assertEquals(0, pets.count()); assertEquals(0, services.count());
+        verify(firebase).remove(startsWith("petBookings/alice/-pet/spring_"));
+    }
+    @Test void conflictingFirebaseBookingDoesNotResyncCatalogUnderScheduleLock() throws Exception {
+        send("/Appointment/api/appointments");
+        clearInvocations(bridge);
+        mvc.perform(post("/Appointment/api/appointments").header("Authorization", "Bearer valid")
+                .contentType(MediaType.APPLICATION_JSON).content(body())).andExpect(status().isConflict());
+        verify(bridge, never()).selection(any(User.class), any(BookingForm.class), any(FirebaseBridgeService.Selection.class));
+        assertEquals(1, appointments.count()); assertEquals(1, pets.count()); assertEquals(1, services.count());
     }
     @Test void quoteDoesNotWriteSqlCatalogAndUsesFreshFirebasePrices() throws Exception {
         assertEquals(180000, send("/Appointment/api/quote").path("totalPrice").asInt());

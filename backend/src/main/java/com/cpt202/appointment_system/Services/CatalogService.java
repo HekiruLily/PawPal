@@ -71,7 +71,9 @@ public class CatalogService {
     }
     public List<Map<String, Object>> groomers(boolean manager, String query) {
         String q = com.cpt202.appointment_system.Utils.TextUtil.search(query);
-        List<Appointment> all = appointments.findAll();
+        Map<Integer, Long> upcoming = new HashMap<>();
+        for (Object[] count : appointments.countUpcomingByGroomer(java.sql.Timestamp.from(Instant.now())))
+            upcoming.put(((Number)count[0]).intValue(), ((Number)count[1]).longValue());
         return groomers.findAll().stream().filter(g -> manager || !Boolean.FALSE.equals(g.getAcceptingAppointments()))
                 .filter(g -> com.cpt202.appointment_system.Utils.TextUtil.search(g.getName() + " " + g.getTitle() + " " + g.getSpecialties()).contains(q)).map(g -> {
             Map<String, Object> m = new LinkedHashMap<>();
@@ -84,8 +86,7 @@ public class CatalogService {
             m.put("address", manager ? address : ""); m.put("phoneNumber", manager ? g.getPhoneNumber() : "");
             m.put("description", Arrays.stream(description.split("\\r?\\n")).filter(l -> !l.startsWith("Địa chỉ:")).collect(Collectors.joining("\n")));
             m.put("acceptingAppointments", !Boolean.FALSE.equals(g.getAcceptingAppointments()));
-            m.put("upcomingAppointmentCount", all.stream().filter(a -> a.getGroomer().getGid().equals(g.getGid()) && AppointmentStatus.open(a)
-                    && a.getStartTime().toInstant().isAfter(Instant.now())).count()); return m;
+            m.put("upcomingAppointmentCount", upcoming.getOrDefault(g.getGid(), 0L)); return m;
         }).collect(Collectors.toList());
     }
     @Transactional

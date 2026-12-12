@@ -24,10 +24,14 @@ public class BookingService {
     private final ServiceTypeRepo services;
     private final NotificationService notifications;
     private final EntityManager entities;
+    private final org.springframework.transaction.support.TransactionTemplate writes, reads;
     public BookingService(AppointmentRepo appointments, PetRepo pets, GroomerRepo groomers,
-            ServiceTypeRepo services, NotificationService notifications, EntityManager entities) {
+            ServiceTypeRepo services, NotificationService notifications, EntityManager entities, org.springframework.transaction.PlatformTransactionManager transactionManager) {
         this.appointments = appointments; this.pets = pets; this.groomers = groomers;
         this.services = services; this.notifications = notifications; this.entities = entities;
+        writes = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        writes.setTimeout(15);
+        reads = new org.springframework.transaction.support.TransactionTemplate(transactionManager); reads.setReadOnly(true);
     }
     @Transactional(readOnly = true)
     public Map<String, Object> quote(User user, BookingForm form) {
@@ -36,12 +40,20 @@ public class BookingService {
         List<AppointmentItem> items = selection(form.getServiceIds(), false);
         return totals(items);
     }
-    @Transactional
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public List<Map<String, Object>> slots(User user, LocalDate date, BookingForm form) {
-        groomers.lockSchedule(); firebase.selection(user, form);
+        FirebaseBridgeService.Selection prepared = firebase.prepare(user, form);
+        return reads.execute(status -> slots(user, date, form, prepared));
+    }
+    private List<Map<String, Object>> slots(User user, LocalDate date, BookingForm form, FirebaseBridgeService.Selection prepared) {
         require(date != null && !date.isBefore(LocalDate.now(ApiViews.ZONE)), "Ngày phải từ hôm nay trở đi.");
-        ownedPet(user, form.getPetId(), false);
-        List<AppointmentItem> items = selection(form.getServiceIds(), false);
+        Integer petId;
+        List<AppointmentItem> items;
+        if (prepared == null) { petId = ownedPet(user, form.getPetId(), false).getPid(); items = selection(form.getServiceIds(), false); }
+        else {
+            petId = pets.findByFirebaseKey(user.getFirebaseUid() + "/" + form.getFirebasePetId()).map(Pet::getPid).orElse(null);
+            items = pricedItems(firebase.preview(form, prepared));
+        }
         int duration = duration(items);
         List<Appointment> existing = appointments.findByStartTimeLessThanAndFinishTimeGreaterThan(
                 Timestamp.from(date.plusDays(1).atStartOfDay(ApiViews.ZONE).toInstant()),
@@ -51,20 +63,36 @@ public class BookingService {
         for (int minute = 480; minute + duration <= 1080; minute += 30) {
             Instant start = date.atStartOfDay(ApiViews.ZONE).plusMinutes(minute).toInstant();
             if (!start.isAfter(Instant.now())) continue;
-            Groomer chosen = available(staff, existing, form.getGroomerId(), form.getPetId(), start,
+            Groomer chosen = available(staff, existing, form.getGroomerId(), petId, start,
                     start.plusSeconds(duration * 60L), items.get(0).isVeterinary(), null);
             if (chosen != null) out.add(Map.of("startTime", start.atZone(ApiViews.ZONE).toOffsetDateTime(), "groomerId", chosen.getGid()));
         }
         return out;
     }
-    @Transactional
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public Map<String, Object> create(User user, BookingForm form) {
+        return firebaseBookings.reserved(user, form, firebaseLock -> {
+            FirebaseBridgeService.Selection prepared = firebase.prepare(user, form);
+            return writes.execute(status -> create(user, form, prepared, firebaseLock));
+        });
+    }
+    private Map<String, Object> create(User user, BookingForm form, FirebaseBridgeService.Selection prepared, String firebaseLock) {
         require(Integer.valueOf(0).equals(user.getType()), "Chỉ khách hàng được đặt lịch.");
         require(user.getFirebaseUid() == null || user.getPhoneNumber() != null && user.getPhoneNumber().matches("[+0-9() .-]{7,20}"),
                 "Cập nhật số điện thoại trong hồ sơ trước khi đặt lịch.");
         List<Groomer> staff = lockStaff();
-        String firebaseLock = firebaseBookings.reserve(user, form);
-        firebase.selection(user, form);
+        if (prepared != null) {
+            // A losing request must not resync the whole catalog while holding the schedule lock.
+            List<AppointmentItem> preview = pricedItems(firebase.preview(form, prepared));
+            checkQuote(form, preview);
+            Instant previewStart = validTime(form.getStartTime(), duration(preview));
+            Instant previewEnd = previewStart.plusSeconds(duration(preview) * 60L);
+            Integer linkedPet = pets.findByFirebaseKey(user.getFirebaseUid() + "/" + form.getFirebasePetId()).map(Pet::getPid).orElse(null);
+            List<Appointment> overlapping = appointments.lockOverlapping(Timestamp.from(previewStart), Timestamp.from(previewEnd));
+            if (available(staff, overlapping, form.getGroomerId(), linkedPet, previewStart, previewEnd, preview.get(0).isVeterinary(), null) == null)
+                throw new ApiException(409, "Khung giờ không còn nhân viên phù hợp hoặc thú cưng đã có lịch.");
+        }
+        firebase.selection(user, form, prepared);
         Pet pet = ownedPet(user, form.getPetId(), true);
         List<AppointmentItem> items = selection(form.getServiceIds(), true);
         checkQuote(form, items);
@@ -82,15 +110,20 @@ public class BookingService {
         appointments.saveAndFlush(a); notifications.changed(a);
         return ApiViews.appointment(a);
     }
-    @Transactional
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public Map<String, Object> edit(User user, Integer id, BookingForm form) {
+        return firebaseBookings.reserved(user, form, firebaseLock -> {
+            FirebaseBridgeService.Selection prepared = firebase.prepare(user, form);
+            return writes.execute(status -> edit(user, id, form, prepared, firebaseLock));
+        });
+    }
+    private Map<String, Object> edit(User user, Integer id, BookingForm form, FirebaseBridgeService.Selection prepared, String firebaseLock) {
         List<Groomer> staff = lockStaff();
         Appointment a = locked(id);
         owned(user, a); checkVersion(a, form.getVersion());
         require("pending".equals(AppointmentStatus.current(a)), "Chỉ sửa lịch đang chờ xác nhận.");
         require(a.getEditCount() == null || a.getEditCount() < 1, "Mỗi lịch chỉ được sửa một lần.");
-        String firebaseLock = firebaseBookings.reserve(user, form);
-        firebase.selection(user, form);
+        firebase.selection(user, form, prepared);
         firebaseBookings.releaseAfterCommit(a.getFirebaseLockKey()); a.setFirebaseLockKey(firebaseLock);
         Pet pet = ownedPet(user, form.getPetId(), true);
         List<AppointmentItem> items = selection(form.getServiceIds(), true);
@@ -141,12 +174,38 @@ public class BookingService {
         appointments.flush(); notifications.changed(a); return ApiViews.appointment(a);
     }
     public List<Map<String, Object>> list(User user, boolean manager, String status, String query) {
+        return list(user, manager, status, query, null, null);
+    }
+    public List<Map<String, Object>> list(User user, boolean manager, String status, String query, Integer page, Integer size) {
+        require((page == null && size == null) || page != null && size != null && page >= 0 && page <= 100000 && size >= 1 && size <= 100,
+                "page từ 0 đến 100000, size từ 1 đến 100; cần truyền cả hai.");
         String q = com.cpt202.appointment_system.Utils.TextUtil.search(query);
-        return (manager ? appointments.findAll() : appointments.findByUser(user)).stream()
-                .filter(a -> status == null || status.isBlank() || "all".equals(status) || AppointmentStatus.current(a).equals(AppointmentStatus.normalize(status)))
-                .filter(a -> com.cpt202.appointment_system.Utils.TextUtil.search(String.valueOf(a.getAid()) + " " + a.getReference() + " " + a.getUser().getUsername() + " " + a.getUser().getName() + " "
-                        + (a.getPetName() == null ? a.getPet().getName() : a.getPetName()) + " " + ApiViews.serviceNames(a)).contains(q))
-                .sorted(Comparator.comparing(Appointment::getStartTime).reversed()).map(ApiViews::appointment).collect(Collectors.toList());
+        String filter = status == null || status.isBlank() || "all".equals(status) ? null : AppointmentStatus.normalize(status);
+        Timestamp now = Timestamp.from(Instant.now());
+        org.springframework.data.domain.Sort order = org.springframework.data.domain.Sort.by(
+                org.springframework.data.domain.Sort.Order.desc("startTime"), org.springframework.data.domain.Sort.Order.desc("aid"));
+        if (q.isEmpty()) {
+            var pageable = page == null ? org.springframework.data.domain.Pageable.unpaged() : org.springframework.data.domain.PageRequest.of(page, size, order);
+            // Unpaged requests preserve the existing API. New callers can bound results with page/size.
+            List<Appointment> rows = appointments.findVisible(manager ? null : user.getUid(), filter, now, pageable);
+            if (page == null) rows.sort(Comparator.comparing(Appointment::getStartTime).thenComparing(Appointment::getAid).reversed());
+            return rows.stream().map(ApiViews::appointment).collect(Collectors.toList());
+        }
+        // Keep accent-insensitive Vietnamese search across H2/MySQL; scan bounded SQL batches until the requested page is filled.
+        List<Map<String,Object>> result = new ArrayList<>(); long skip = page == null ? 0 : (long)page * size;
+        for (int batch = 0; ; batch++) {
+            List<Appointment> rows = appointments.findVisible(manager ? null : user.getUid(), filter, now,
+                    org.springframework.data.domain.PageRequest.of(batch, 100, order));
+            for (Appointment a : rows) {
+                String text = String.valueOf(a.getAid()) + " " + a.getReference() + " " + a.getUser().getUsername() + " " + a.getUser().getName() + " "
+                        + (a.getPetName() == null ? a.getPet().getName() : a.getPetName()) + " " + ApiViews.serviceNames(a);
+                if (!com.cpt202.appointment_system.Utils.TextUtil.search(text).contains(q)) continue;
+                if (skip > 0) { skip--; continue; }
+                result.add(ApiViews.appointment(a));
+                if (size != null && result.size() == size) return result;
+            }
+            if (rows.size() < 100) return result;
+        }
     }
     public Map<String, Object> detail(User user, Integer id) {
         Appointment a = appointments.findById(id).orElseThrow(() -> new ApiException(404, "Không tìm thấy lịch hẹn."));

@@ -29,28 +29,35 @@ public class ReportService {
             return start == null || !date.isBefore(start) && !date.isAfter(end);
         }).sorted(Comparator.comparing(Appointment::getStartTime)).collect(Collectors.toList());
     }
-    public Map<String, Object> report(String period, LocalDate from, LocalDate to) {
-        List<Appointment> rows = rows(period, from, to);
+    public Map<String, Object> report(String period, LocalDate from, LocalDate to) { return report(period, from, to, false); }
+    public Map<String, Object> report(String period, LocalDate from, LocalDate to, boolean summary) {
+        LocalDate today = LocalDate.now(ApiViews.ZONE);
+        if (from == null && to == null) {
+            ApiException.require(Set.of("7", "30", "all").contains(period), "Kỳ báo cáo là 7, 30 hoặc all.");
+            if (!"all".equals(period)) { to = today; from = today.minusDays(Integer.parseInt(period) - 1L); }
+        }
+        ApiException.require(from == null && to == null || from != null && to != null && !from.isAfter(to), "Khoảng ngày không hợp lệ.");
+        java.sql.Timestamp start = from == null ? null : java.sql.Timestamp.from(from.atStartOfDay(ApiViews.ZONE).toInstant());
+        java.sql.Timestamp end = to == null ? null : java.sql.Timestamp.from(to.plusDays(1).atStartOfDay(ApiViews.ZONE).toInstant());
+        java.sql.Timestamp now = java.sql.Timestamp.from(Instant.now());
         Map<String, Long> counts = new LinkedHashMap<>();
         for (String status : List.of("pending", "confirmed", "completed", "cancelled", "rejected", "expired")) counts.put(status, 0L);
-        Map<String, Long> services = new LinkedHashMap<>();
-        Map<LocalDate, Map<String, Object>> daily = new TreeMap<>();
-        long revenue = 0;
-        for (Appointment a : rows) {
-            String status = AppointmentStatus.current(a); counts.merge(status, 1L, Long::sum);
-            long total = a.getTotalprice() == null ? 0 : a.getTotalprice().longValue();
-            if ("completed".equals(status)) revenue += total;
+        Map<LocalDate, Map<String, Object>> daily = new TreeMap<>(); long revenue = 0, total = 0;
+        for (Object[] row : appointments.reportDaily(start, end, now)) {
+            LocalDate date = row[0] instanceof java.sql.Date ? ((java.sql.Date)row[0]).toLocalDate() : LocalDate.parse(row[0].toString());
+            String status = row[1].toString(); long count = ((Number)row[2]).longValue(), amount = ((Number)row[3]).longValue();
+            counts.merge(status, count, Long::sum); total += count;
             boolean counted = !Set.of("cancelled", "rejected", "expired").contains(status);
-            if (counted)
-                for (AppointmentItem item : ApiViews.items(a)) services.merge(item.getServiceName(), 1L, Long::sum);
-            LocalDate date = a.getStartTime().toInstant().atZone(ApiViews.ZONE).toLocalDate();
-            Map<String, Object> day = daily.computeIfAbsent(date, d -> new LinkedHashMap<>(Map.of("date", d, "appointments", 0L, "revenue", 0L)));
-            if (counted) day.put("appointments", (Long)day.get("appointments") + 1L);
-            if ("completed".equals(status)) day.put("revenue", (Long)day.get("revenue") + total);
+            Map<String,Object> day = daily.computeIfAbsent(date, d -> new LinkedHashMap<>(Map.of("date", d, "appointments", 0L, "revenue", 0L)));
+            if (counted) day.put("appointments", (Long)day.get("appointments") + count);
+            if ("completed".equals(status)) { revenue += amount; day.put("revenue", (Long)day.get("revenue") + amount); }
         }
-        Map<String, Object> out = new LinkedHashMap<>(); out.put("totalAppointments", rows.size()); out.put("revenue", revenue);
+        Map<String, Long> services = new LinkedHashMap<>();
+        for (Object[] row : appointments.reportServiceCounts(start, end, now)) services.put((String)row[0], ((Number)row[1]).longValue());
+        Map<String,Object> out = new LinkedHashMap<>(); out.put("totalAppointments", total); out.put("revenue", revenue);
         out.put("statusCounts", counts); out.put("serviceCounts", services); out.put("daily", daily.values());
-        out.put("appointments", rows.stream().map(ApiViews::appointment).collect(Collectors.toList())); return out;
+        if (!summary) out.put("appointments", rows(period, from, to).stream().map(ApiViews::appointment).collect(Collectors.toList()));
+        return out;
     }
     public String csv(String period, LocalDate from, LocalDate to) {
         List<String> lines = new ArrayList<>(); lines.add("Mã lịch,Ngày,Giờ,Khách hàng,Thú cưng,Dịch vụ,Nhân viên,Tổng (VND),Trạng thái");

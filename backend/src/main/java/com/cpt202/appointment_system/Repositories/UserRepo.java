@@ -28,6 +28,7 @@ public interface UserRepo extends JpaRepository<User, Integer> {
     @Query("select u from User u where u.email = ?1")
     java.util.Optional<User> lockByEmail(String email);
     public List<User> findByType(Integer type);
+    long countByType(Integer type);
 
     public List<User> findByUsernameContaining(String username);
 

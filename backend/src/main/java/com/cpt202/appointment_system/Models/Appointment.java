@@ -16,6 +16,11 @@ import lombok.Data;
 
 @Data
 @Entity
+@javax.persistence.Table(indexes = {
+    @javax.persistence.Index(name = "idx_appointment_start", columnList = "startTime"),
+    @javax.persistence.Index(name = "idx_appointment_owner_start", columnList = "uid,startTime"),
+    @javax.persistence.Index(name = "idx_appointment_status_start", columnList = "status,startTime")
+})
 public class Appointment {
     private java.time.Instant updatedAt;
 
@@ -34,6 +39,7 @@ public class Appointment {
     private Long subtotal;
     private Long discount;
     private Integer editCount = 0;
+    @org.hibernate.annotations.BatchSize(size = 50)
     @javax.persistence.ElementCollection
     @javax.persistence.CollectionTable(name = "appointment_item", joinColumns = @JoinColumn(name = "aid"))
     @javax.persistence.OrderColumn(name = "item_order")

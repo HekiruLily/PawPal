@@ -40,3 +40,4 @@ build/
 !/.env.example
 *firebase-adminsdk*.json
 *service-account*.json
+/.mysql-backups/

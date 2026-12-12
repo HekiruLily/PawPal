@@ -13,6 +13,8 @@ import com.cpt202.appointment_system.Models.ServiceType;
 
 public interface ServiceTypeRepo extends JpaRepository<ServiceType, Integer>{
     java.util.Optional<ServiceType> findByFirebaseKey(String firebaseKey);
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "packageItems")
+    List<ServiceType> findByFirebaseKeyIn(java.util.Collection<String> firebaseKeys);
     
     public ServiceType  findBySid(Integer sid);
 

@@ -7,11 +7,11 @@ Backend đặt lịch chăm sóc thú cưng, phát triển từ Pet-Shop-Groomin
 - Kiểm tra quyền sở hữu, chống trùng lịch trong transaction, giữ giá và thông tin đã chốt.
 - Báo cáo và CSV dùng cùng nguồn dữ liệu, chỉ ghi doanh thu lịch hoàn thành.
 
-Đọc [hướng dẫn chạy và dữ liệu cũ](docs/SETUP.md), [hợp đồng API](docs/API.md). Có thể chạy MySQL bằng `docker compose up -d --wait mysql` rồi chạy backend với profile `docker` như hướng dẫn. Biến kết nối database/SMTP nằm trong môi trường hoặc file `.env` cục bộ; không có tài khoản quản lý dùng chung được tạo tự động.
+Đọc [hướng dẫn chạy và dữ liệu cũ](docs/SETUP.md), [hợp đồng API](docs/API.md). Nhóm dùng chung MySQL online qua profile `online`, backend vẫn chạy trên từng máy. Nhận riêng `backend/.env.mysql-online` từ chủ database và cấu hình Firebase Admin trong `.env`; không cần Docker ở chế độ này. Profile `docker` vẫn có để dùng database local riêng. Không đưa mật khẩu, bản export SQL hoặc khóa Admin lên Git.
 
 ```powershell
 mvn test
-mvn spring-boot:run
+mvn "-Dspring-boot.run.profiles=online" spring-boot:run
 ```
 
 Cấu trúc: `src/main/java/com/cpt202/appointment_system/{Common,Config,Controllers,intercepter,Models,Repositories,Services,Utils}`; tài nguyên tại `resources/`; kiểm thử tại `src/test/`.

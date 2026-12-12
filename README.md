@@ -9,25 +9,27 @@ git clone --branch feature/pet-service-management https://github.com/HekiruLily/
 cd PawPal
 ```
 
-Nên đặt tại đường dẫn ngắn, không dấu như `C:\Projects\PawPal`. Cần Node.js >=22.11, JDK 17, Docker Desktop đang chạy, Android Studio với Android SDK; mở giả lập hoặc kết nối điện thoại USB trước khi chạy Android. Lần đầu cần Internet để tải dependency và image MySQL.
+Nên đặt tại đường dẫn ngắn, không dấu như `C:\Projects\PawPal`. Cần Node.js >=22.11, JDK 17, Android Studio với Android SDK; mở giả lập hoặc kết nối điện thoại USB trước khi chạy Android. Lần đầu cần Internet để tải dependency. Chế độ MySQL online không cần Docker.
 
 Frontend đã có cấu hình Firebase công khai của project `pawpal-e40a5`; nhóm dùng chung project này, không tạo lại. Backend cần khóa Firebase Admin JSON được chủ project cấp riêng qua kênh bảo mật, lưu ngoài repository. Không đưa khóa vào Git hoặc app. Nếu chưa được cấp khóa thì chưa chạy được đầy đủ luồng backend.
 
+Nhận file `backend/.env.mysql-online` từ chủ database qua kênh riêng rồi đặt đúng thư mục. File chứa mật khẩu và booking scope dùng chung, được Git bỏ qua. Không lấy mẫu placeholder thay cho file cấu hình thật của nhóm, không tạo database hoặc import SQL lại trên từng máy.
+
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\Start-PawPal.ps1 -FirebaseCredentialsFile "C:\Firebase\admin.json" -Android
+powershell -ExecutionPolicy Bypass -File .\Start-PawPal.ps1 -Database online -FirebaseCredentialsFile "C:\Firebase\admin.json" -Android
 ```
 
-Script tạo `backend/.env` với mật khẩu MySQL ngẫu nhiên, khởi động MySQL Docker, cài frontend bằng `npm ci`, build backend, mở backend và Metro, cài/chạy Android. Firebase Admin được đọc từ đường dẫn riêng, không sao chép khóa vào repo. Lần sau dùng `-Android -SkipInstall` và không cần nhập lại đường dẫn khóa. Log nằm trong `.pawpal-runtime/`. Các cổng 3306, 8080, 8081 cần khả dụng. Nếu đã có MySQL PawPal cũ, phải giữ đúng file `.env` của database đó, không tự tạo mật khẩu mới cho volume cũ.
+Script dùng profile `online` mặc định: đọc kết nối MySQL chung, cài frontend bằng `npm ci`, build backend, mở backend trên máy và Metro, cài/chạy Android. Firebase Admin được đọc từ đường dẫn riêng và ghi đường dẫn vào `backend/.env`, không sao chép khóa vào repo. Lần sau dùng `-Android -SkipInstall` và không cần nhập lại đường dẫn khóa. Log nằm trong `.pawpal-runtime/`; cổng 8080 và 8081 cần khả dụng.
 
-Kiểm tra điều kiện trước khi chạy bằng `-CheckOnly -FirebaseCredentialsFile "C:\Firebase\admin.json"`. Dừng backend và Metro bằng `Stop-PawPal.ps1`; dừng MySQL bằng `docker compose stop mysql` trong `backend/`. Không xóa volume nếu muốn giữ dữ liệu. Script có thể bị chính sách máy trường chặn; khi đó dùng các lệnh cài/chạy thủ công trong tài liệu từng phần.
+Kiểm tra điều kiện trước khi chạy bằng `-Database online -CheckOnly -FirebaseCredentialsFile "C:\Firebase\admin.json"`. Dừng backend và Metro bằng `Stop-PawPal.ps1`; database online vẫn hoạt động. Muốn dùng database Docker local độc lập, chọn `-Database docker` và giữ đúng `.env`/volume cũ. Hướng dẫn chạy backend thủ công hoặc đổi kết nối nằm trong [SETUP.md](backend/docs/SETUP.md).
 
 ## Dữ liệu và tài khoản
 
 Firebase Auth và Realtime Database dùng chung cho đăng nhập, thú cưng và dịch vụ. Tự đăng ký tài khoản trong app; quyền manager phải do người quản trị project cấp trong Rules/roles, client không tự cấp quyền. Không phát hành mật khẩu tài khoản thử trong repository.
 
-MySQL chạy riêng trên mỗi máy; bảng được backend tạo/cập nhật qua JPA nên không cần file SQL để khởi tạo. Lịch hẹn, nhân viên và dữ liệu nghiệp vụ MySQL của từng máy độc lập. Manager cần thêm nhân viên trước khi đặt lịch nếu database mới chưa có nhân viên. Muốn mọi người thấy cùng dữ liệu MySQL thì phải dùng một backend/database chung luôn hoạt động và cấu hình địa chỉ API của app; Firebase chung không tự đồng bộ các MySQL cục bộ.
+MySQL của nhóm đã chuyển từ Docker sang server Enzonic chung. Backend vẫn chạy trên từng máy, kết nối MySQL bằng TLS có xác thực chứng chỉ và hostname; Hibernate dùng `validate` để không tự thay đổi schema dùng chung. Máy chủ sở hữu không cần luôn bật để giữ database hoạt động. Các thành viên thấy cùng lịch/nhân viên/dữ liệu SQL khi dùng cùng file cấu hình; mọi thao tác ghi đều tác động dữ liệu nhóm.
 
-`PAWPAL_FIREBASE_BOOKING_SCOPE` được script tạo riêng cho mỗi database MySQL để các máy không dọn nhầm chỉ mục bảo vệ thú cưng đang có lịch của nhau. Giữ giá trị này cùng database; các backend dùng chung một MySQL phải dùng cùng scope.
+`PAWPAL_FIREBASE_BOOKING_SCOPE` đi kèm file `.env.mysql-online` phải giống nhau trên mọi backend cùng database. Launcher không tạo lại scope ở chế độ online. Docker cũ là bản dữ liệu độc lập, không tự đồng bộ các thay đổi cloud về máy.
 
 Không đưa `.env`, khóa Admin, dữ liệu database, build cache hoặc `node_modules` lên Git. Cloudinary unsigned preset chưa được cấu hình nên upload ảnh cần bổ sung trong cấu hình frontend trước khi thử. Cấu hình Firebase hiện tại trỏ cloud thật; thao tác app sẽ ảnh hưởng dữ liệu của project nhóm.
 
@@ -42,8 +44,8 @@ cd ../backend
 .\mvnw.cmd verify
 ```
 
-Đợt đóng gói này backend có 83 test chạy thành công. Script khởi động đã kiểm tra cú pháp; kiểm tra điều kiện môi trường dừng ở Docker Engine đang tắt, chưa thử khởi động trọn bộ hoặc tải mới/cài từ đầu trên máy thành viên khác. Không kèm sẵn APK, Android SDK, Docker hoặc khóa riêng. Hướng dẫn hiện tại dành cho Windows/Android; build iOS cần macOS.
+Backend có 91 test đạt ngày 12/12/2026. Đã nhập và đối chiếu đủ 9 bảng/97 dòng của bản Docker ban đầu, 7 khóa ngoại và toàn bộ index. Script khởi động đã kiểm tra cú pháp và `-Database online -CheckOnly` khi Docker Desktop tắt. Chưa thử tải mới/cài toàn bộ trên máy thành viên khác; không kèm sẵn APK, Android SDK hoặc khóa riêng. Hướng dẫn hiện tại dành cho Windows/Android; build iOS cần macOS.
 
 Hai bổ sung updatedAt và thành phần gói đã được kiểm tra trên Firebase cloud + MySQL Docker thật ngày 11/12/2026; xem mục 13 trong PawPal-develop/FIREBASE_SETUP.md.
 
-Bản tối ưu backend ngày 11/12/2026: 83 test đạt, 8 kiểm tra Firebase/MySQL thật và 240 request thử tải không lỗi. p95 ở mức 10 request đồng thời giảm từ 4,32 xuống 0,62 giây trong bài đo ngắn. Chi tiết và giới hạn: backend/docs/VERIFICATION.md.
+Kết quả kiểm thử backend/MySQL online và các bài đo Docker trước đây nằm trong [VERIFICATION.md](backend/docs/VERIFICATION.md). Không dùng số hiệu năng Docker để suy ra tốc độ cloud; độ trễ mạng tới MySQL online ảnh hưởng thời gian mỗi API.

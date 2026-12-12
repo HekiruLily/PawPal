@@ -40,3 +40,45 @@ Hướng dẫn chạy ở [SETUP.md](SETUP.md), hợp đồng frontend–backend
 - Chi tiết cục bộ: _pawpal_audit_tmp/backend-performance-comparison.json. Backend JAR tối ưu đang chạy với MySQL Docker và Firebase thật; chưa kiểm tra lại UI Android ở lượt này.
 
 - RAM resident sau đo: 349.9 MB (lượt trước 266.3 MB); private memory 385.3 MB (trước 371.6 MB). Đây là snapshot JVM khác thời điểm, chưa có đo heap/GC dài hạn để kết luận nguyên nhân tăng RAM. Tối ưu lần này cải thiện độ trễ và throughput, chưa chứng minh cải thiện bộ nhớ.
+
+
+## Tối ưu ba ưu tiên backend — 12/12/2026
+
+Giữ nguyên thư mục và tên file. Không đổi dependency và không chuyển luồng Firebase sang SQL.
+
+1. BookingService.slots không ghi danh mục/khóa lịch. create/edit ghi reservation và đọc snapshot Firebase trước khi mở transaction ghi MySQL (timeout 15 giây); đoạn khóa chỉ làm I/O SQL và kiểm tra báo giá/quyền/phiên bản/trùng lịch. Lỗi chuẩn bị/rollback dọn reservation mới; guard cũ được giữ đến khi SQL sửa/hủy commit. Chưa thay thế khóa lịch toàn cục của đoạn ghi bằng khóa theo nhân viên.
+2. FirebaseService dùng 8 worker + hàng đợi hữu hạn 128; readMany giới hạn tổng thời gian batch mặc định 8 giây. Rejection/timeout/gián đoạn trả 503, hủy các Future của batch và purge hàng đợi, không trả quyền/danh mục từng phần. Không cache quyền/token/giá giữa các request. Tổng thời gian toàn bộ HTTP request vẫn có thể gồm nhiều batch và bước xác minh token.
+3. Lịch có page/size tùy chọn; owner/status lọc ở SQL, sort ổn định startTime/aid. EntityGraph tải quan hệ đơn và BatchSize cho items để giảm truy vấn phụ. Tìm kiếm tiếng Việt vẫn lọc qua batch tại Java, không phải full-text SQL. CatalogService đếm lịch sắp tới theo GROUP BY; ReportService tổng hợp ngày/trạng thái/doanh thu/dịch vụ tại SQL; dashboard đếm user/pending tại SQL. Có summary=true để bỏ chi tiết lịch khỏi báo cáo/dashboard. API cũ không phân trang/không summary vẫn giữ đầy đủ dữ liệu; cần client dùng tùy chọn mới để hưởng lợi khi dữ liệu lớn.
+
+Kiểm chứng:
+
+- Maven verify: 90 test, 0 lỗi; bao gồm tranh chấp lịch, snapshot giá, owner/manager, phiên bản, quá tải/hủy/timeout executor, batch song song, slot không ghi SQL, Firebase reads ngoài transaction ghi, phân trang và báo cáo tại ranh giới ngày/trạng thái cũ.
+- RTDB Emulator: 13 test Rules đạt. Không thay Rules hoặc deploy Rules trong lượt này.
+- Firebase cloud + MySQL Docker thật: 6 checkpoint đạt. SQL aggregate khớp các lịch và snapshot; summary khớp full; phân trang nối lại đúng danh sách/không trùng; quyền/giới hạn size đúng; 5 request tranh slot => 1 thành công, 4 conflict 409; sửa/phiên bản cũ/xác nhận/hủy/timestamp và dọn guard đều đúng; số đếm nhân viên khớp lịch thực tế. Một lịch QA mới đã hủy, thú cưng QA đã xóa, không tạo doanh thu hoàn thành.
+- MySQL thật có đủ 3 index: idx_appointment_start, idx_appointment_owner_start, idx_appointment_status_start. Index tạo qua ddl-auto=update của profile docker. Chưa đo EXPLAIN trên dữ liệu lớn nên không cam kết mỗi query đều dùng index này.
+
+Đo trước–sau:
+
+- Chạy lại bản trước thay đổi và bản mới cùng buổi, cùng MySQL/Firebase, heap Java -Xmx512m; không chạy Maven trong hai lượt đo cuối.
+- Sáu API: profile, danh sách lịch, báo giá gói, dashboard, giờ trống, danh sách nhân viên. Mỗi mức 1/5/10 request đồng thời có 20 mẫu/API, 120 request/mức; 360 request cho mỗi bản, không lỗi. Warmup ghi riêng. Trong cả hai bài đo có cùng 12 lịch SQL; sau kiểm tra ghi QA là 13 lịch.
+- Đồng thời 1: p95 872.19 → 604.6 ms (giảm 30.7%); throughput 2.03 → 2.21 req/s; p95 slots 973.64 → 699.04 ms.
+- Đồng thời 5: p95 871.89 → 576.03 ms (giảm 33.9%); throughput 9.8 → 11.21 req/s; p95 slots 906.83 → 823.2 ms.
+- Đồng thời 10: p95 2363.73 → 582.71 ms (giảm 75.3%); throughput 12.31 → 21.86 req/s; p95 slots 2501.19 → 645.02 ms.
+- Sau bài đo, RAM resident Java khoảng 304 MB, MySQL khoảng 416 MiB. Đây là snapshot, chưa có soak test/heap profiling để kết luận xu hướng RAM dài hạn.
+- Giới hạn: localhost, hai tài khoản QA, dữ liệu nhỏ, 20 mẫu/API/mức; ảnh hưởng mạng Firebase và trạng thái JVM. Không suy ra năng lực production hoặc tải ghi liên tục từ bài đo ngắn này. Chưa kiểm tra lại Android/iOS UI; chưa đẩy thay đổi lên Git trong lượt này.
+- Chi tiết cục bộ: _pawpal_audit_tmp/priority123-performance-comparison.json, priority123-live-result.json, priority123-tests.log, priority123-emulator.log. Các file kiểm tra và khóa Admin không thuộc mã nguồn ứng dụng.
+
+## MySQL online, backend cục bộ — 12/12/2026
+
+- Database Enzonic `main`, MySQL `8.4.13`. Đăng nhập và nhập SQL qua TLS có xác thực chứng chỉ/hostname; không tắt SSL. Backend Spring chạy trên Windows tại `127.0.0.1:8080`, profile `online`, pool tối đa 3 kết nối, Hibernate `validate`. MySQL Docker và Docker Desktop đã dừng trong các bài kiểm tra cloud cuối.
+- Đã sao lưu Docker rồi nhập 9 bảng, 97 dòng ban đầu. SHA-256 dữ liệu từng bảng khớp khi đặt cả hai session ở UTC; toàn bộ index và 7 khóa ngoại khớp. Sau các bài thử, kiểm tra lại checksum phần dữ liệu gốc của cả 9 bảng vẫn khớp. Bản SQL riêng nằm trong `backend/.mysql-backups/`, không đưa lên Git.
+- Server online dùng múi giờ mặc định khác Docker. JDBC đặt `connectionTimeZone=Asia/Ho_Chi_Minh` và `forceConnectionTimeZoneToSession=true`. Đã đối chiếu start/finish/updatedAt (kể cả fallback createTime của lịch cũ), tổng tiền và version giữa API với SQL online.
+- Sửa mapping `Groomer.acceptingAppointments`: để dialect quyết định kiểu Boolean, khai báo default riêng bằng `ColumnDefault`. Không đổi dữ liệu hoặc kiểu cột cloud để vượt kiểm tra schema.
+- Lượt tranh slot đầu phát hiện `[409,200,500,409,409]`: đồng bộ gói lặp trong các request đã mất slot làm hết transaction 15 giây. Create hiện kiểm tra xung đột trước khi đồng bộ Firebase catalog, vẫn giữ kiểm tra cuối trước lưu; catalog liên kết được tải theo batch cùng packageItems, không saveAndFlush từng thành phần. Không cache giá/quyền giữa request, không tăng timeout transaction hoặc timeout frontend để che lỗi.
+- Maven `verify`: **91 test đạt**, 0 lỗi, gồm test hồi quy xác nhận request Firebase trùng lịch trả 409 và không gọi bước đồng bộ catalog trong khóa. Test tự động dùng H2 và Firebase gateway mock; kiểm tra dưới đây dùng MySQL/Firebase cloud thật.
+- 6 checkpoint API cloud đạt: báo cáo aggregate/summary, phân trang/quyền/size, dashboard, 5 request tranh slot, sửa/version cũ/xác nhận/hủy/timestamp/dọn guard và số đếm lịch nhân viên. 4 checkpoint bổ sung đạt: thời gian/giá/version khớp SQL, xuất CSV, chặn 401/403, đọc thông báo/khách hàng/danh mục liên kết. CRUD nhân viên và bật/tắt nhận lịch ghi đúng SQL; nhân viên tạm được xóa qua API.
+- Sau sửa truy vấn, 5 request tranh slot đã trả 1 HTTP 200 + 4 HTTP 409, nhưng còn 2 request mất hơn 15 giây. Profile online bổ sung `innodb_lock_wait_timeout=5` cho mỗi connection. Thử lại đúng tình huống: 1 HTTP 200 + 4 HTTP 409, 8.46–14.69 giây, không request vượt 15 giây trong lượt này; request thành công 9.18 giây. Lock timeout MySQL 1205 được chuyển thành 409, không phải lỗi HTTP 500. Sửa/xác nhận/hủy vẫn đạt sau cấu hình này.
+- Ba lịch QA mới giữ ở trạng thái cancelled; thú cưng RTDB tạm và nhân viên tạm đã xóa. Sau test có 16 lịch SQL, không còn lịch thử đang mở, không tạo doanh thu hoàn thành giả. Các bản liên kết SQL/thông báo QA được giữ làm lịch sử.
+- Launcher kiểm tra cú pháp và `-Database online -CheckOnly` đạt khi Docker Desktop tắt. Chế độ online không gọi Docker và không tự tạo booking scope mới. Thông tin MySQL được giữ trong `.env.mysql-online`, khóa Admin ở ngoài repository; không đưa khóa/file AI agent vào bản mã nguồn chuẩn bị cho nhóm.
+- Giới hạn: kiểm tra trên một máy Windows, chưa nghiệm thu trên máy thành viên khác hoặc thử lại UI Android/iOS. Không thay Rules/Firebase services nên không chạy lại Emulator/frontend trong lượt migration. Độ trễ mạng cloud làm API chậm hơn Docker; đây là cấu hình để phát triển/thử chung, chưa có soak test, thử tải lớn hoặc cam kết luôn trả dưới 15 giây.
+- Bằng chứng cục bộ: `online-mysql-migration-result.json`, `online-mysql-final-data-result.json`, `online-mysql-live-result.json`, `online-mysql-deadline-result.json`, `online-mysql-extra-result.json`, `online-mysql-staff-result.json`, `online-mysql-maven-verify.log` trong `_pawpal_audit_tmp/`. Không đưa dữ liệu kiểm tra hoặc credential lên Git.

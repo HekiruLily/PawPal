@@ -70,8 +70,9 @@ public class AppointmentController {
         return Result.success(booking.create(sessions.customer(session), form), "Đã gửi yêu cầu.");
     }
     @GetMapping("/api/appointments") @org.springframework.web.bind.annotation.ResponseBody
-    public Result<?> list(@RequestParam(required = false) String status, @RequestParam(required = false) String q, HttpSession session) {
-        return Result.success(booking.list(sessions.customer(session), false, status, q), "OK");
+    public Result<?> list(@RequestParam(required = false) String status, @RequestParam(required = false) String q,
+            @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size, HttpSession session) {
+        return Result.success(booking.list(sessions.customer(session), false, status, q, page, size), "OK");
     }
     @GetMapping("/api/appointments/{aid}") @org.springframework.web.bind.annotation.ResponseBody
     public Result<?> detail(@org.springframework.web.bind.annotation.PathVariable Integer aid, HttpSession session) {

@@ -14,6 +14,34 @@ import com.cpt202.appointment_system.Models.Groomer;
 import com.cpt202.appointment_system.Models.User;
 
 public interface AppointmentRepo extends JpaRepository<Appointment, Integer> {
+    String CURRENT_STATUS = "case when lower(coalesce(a.status, 'pending')) = 'accepted' then 'confirmed' "
+            + "when lower(a.status) = 'finished' then 'completed' "
+            + "when lower(coalesce(a.status, 'pending')) = 'pending' and a.startTime <= :now then 'expired' "
+            + "else lower(coalesce(a.status, 'pending')) end";
+    @Query("select a from Appointment a where (:owner is null or a.user.uid = :owner) and (:status is null or " + CURRENT_STATUS + " = :status)")
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"user", "pet", "groomer", "serviceType"})
+    List<Appointment> findVisible(@Param("owner") Integer owner, @Param("status") String status, @Param("now") Timestamp now,
+            org.springframework.data.domain.Pageable pageable);
+    @Query("select count(a) from Appointment a where " + CURRENT_STATUS + " = :status")
+    long countCurrent(@Param("status") String status, @Param("now") Timestamp now);
+    @Query("select a.groomer.gid, count(a) from Appointment a where a.startTime > :now "
+            + "and lower(a.status) in ('pending','confirmed','accepted') group by a.groomer.gid")
+    List<Object[]> countUpcomingByGroomer(@Param("now") Timestamp now);
+    String SQL_STATUS = "case when lower(coalesce(a.status, 'pending')) = 'accepted' then 'confirmed' "
+            + "when lower(a.status) = 'finished' then 'completed' "
+            + "when lower(coalesce(a.status, 'pending')) = 'pending' and a.start_time <= :now then 'expired' "
+            + "else lower(coalesce(a.status, 'pending')) end";
+    String SQL_PERIOD = " (:fromTime is null or a.start_time >= :fromTime) and (:toTime is null or a.start_time < :toTime) ";
+    @Query(value = "select cast(a.start_time as date), " + SQL_STATUS + ", count(*), sum(coalesce(floor(a.totalprice),0)) "
+            + "from appointment a where " + SQL_PERIOD + "group by cast(a.start_time as date), " + SQL_STATUS
+            + " order by cast(a.start_time as date)", nativeQuery = true)
+    List<Object[]> reportDaily(@Param("fromTime") Timestamp from, @Param("toTime") Timestamp to, @Param("now") Timestamp now);
+    @Query(value = "select case when i.aid is null then s.service_name else i.service_name end, count(*) "
+            + "from appointment a left join appointment_item i on i.aid=a.aid join service_type s on s.sid=a.sid where "
+            + SQL_PERIOD + " and (" + SQL_STATUS + ") not in ('cancelled','rejected','expired') "
+            + "group by case when i.aid is null then s.service_name else i.service_name end", nativeQuery = true)
+    List<Object[]> reportServiceCounts(@Param("fromTime") Timestamp from, @Param("toTime") Timestamp to, @Param("now") Timestamp now);
+
     @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from Appointment a where a.startTime < ?2 and a.finishTime > ?1 order by a.aid")
     List<Appointment> lockOverlapping(Timestamp start, Timestamp end);

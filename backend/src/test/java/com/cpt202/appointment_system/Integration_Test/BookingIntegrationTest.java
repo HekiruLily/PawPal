@@ -56,6 +56,48 @@ class BookingIntegrationTest {
         User owner = p.getUser(); Map<String,Object> q = booking.quote(owner, f); f.setExpectedTotal((Long)q.get("totalPrice")); f.setExpectedDuration((Integer)q.get("durationMinutes")); return f;
     }
     private MockHttpSession session(User u) { MockHttpSession s = new MockHttpSession(); s.setAttribute("user", u.getUsername()); s.setAttribute("role", u.getType()); return s; }
+    @Test void paginationKeepsOwnerStatusSearchAndStableOrdering() throws Exception {
+        Map<String,Object> first = booking.create(customer, form(pet, bath));
+        BookingForm later = form(pet, nails); later.setStartTime(later.getStartTime().plusHours(2));
+        Map<String,Object> second = booking.create(customer, later);
+        assertEquals(second.get("aid"), booking.list(customer, false, null, null, 0, 1).get(0).get("aid"));
+        assertEquals(first.get("aid"), booking.list(customer, false, null, "bo", 1, 1).get(0).get("aid"));
+        assertTrue(booking.list(other, false, null, null, 0, 1).isEmpty());
+        assertThrows(ApiException.class, () -> booking.list(customer, false, null, null, 0, 101));
+        Appointment expired = appointments.findByAid((Integer)first.get("aid"));
+        expired.setStartTime(Timestamp.from(Instant.now().minusSeconds(3600))); appointments.saveAndFlush(expired);
+        assertEquals(first.get("aid"), booking.list(manager, true, "expired", null, 0, 1).get(0).get("aid"));
+        assertEquals(1, appointments.countCurrent("pending", Timestamp.from(Instant.now())));
+        mvc.perform(get("/maintain/api/appointments?page=0&size=1").session(session(manager)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(1));
+    }
+    @Test void sqlAggregatesMatchLegacyStatusesExpiredRevenueAndDayBoundaries() {
+        Map<String,Object> created = booking.create(customer, form(pet, bath, nails));
+        Appointment finished = appointments.findByAid((Integer)created.get("aid"));
+        LocalDate day = LocalDate.now(ApiViews.ZONE);
+        finished.setStartTime(Timestamp.from(day.atStartOfDay(ApiViews.ZONE).toInstant()));
+        finished.setStatus("Finished"); appointments.saveAndFlush(finished);
+        Map<String,Object> otherCreated = booking.create(other, form(otherPet, nails));
+        Appointment expired = appointments.findByAid((Integer)otherCreated.get("aid"));
+        expired.setStartTime(Timestamp.from(day.atTime(23,59).atZone(ApiViews.ZONE).toInstant().minusSeconds(86400)));
+        expired.setStatus("Pending"); appointments.saveAndFlush(expired);
+        Map<String,Object> all = reports.report("all", null, null);
+        assertEquals(230000L, all.get("revenue"));
+        assertEquals(1L, ((Map<?,?>)all.get("statusCounts")).get("expired"));
+        assertEquals(1L, ((Map<?,?>)all.get("serviceCounts")).get("Tắm"));
+        assertEquals(1L, ((Map<?,?>)all.get("serviceCounts")).get("Cắt móng"));
+        Map<String,Object> today = reports.report("all", day, day, true);
+        assertEquals(1L, today.get("totalAppointments")); assertEquals(230000L, today.get("revenue"));
+        assertFalse(today.containsKey("appointments")); assertTrue(all.containsKey("appointments"));
+        Map<String,Object> tomorrow = reports.report("all", day.plusDays(1), day.plusDays(1), true);
+        assertEquals(0L, tomorrow.get("totalAppointments"));
+    }
+    @Test void upcomingStaffCountsUseOnlyFutureOpenAppointments() {
+        booking.create(customer, form(pet, bath));
+        assertEquals(1L, catalog.groomers(true, null).get(0).get("upcomingAppointmentCount"));
+        Appointment row = appointments.findAll().get(0); row.setStatus("Cancelled"); appointments.saveAndFlush(row);
+        assertEquals(0L, catalog.groomers(true, null).get(0).get("upcomingAppointmentCount"));
+    }
     @Test void multiServiceBookingAndSnapshotArePersistent() {
         Map<String,Object> created = booking.create(customer, form(pet, bath, nails));
         assertEquals(230000.0, created.get("totalPrice")); assertEquals(90, created.get("durationMinutes"));

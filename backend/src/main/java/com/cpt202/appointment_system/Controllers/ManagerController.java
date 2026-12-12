@@ -42,6 +42,7 @@ public class ManagerController {
     @Autowired private com.cpt202.appointment_system.Services.CatalogService catalog;
     @Autowired private com.cpt202.appointment_system.Services.BookingService booking;
     @Autowired private com.cpt202.appointment_system.Services.ReportService reports;
+    @Autowired private com.cpt202.appointment_system.Repositories.UserRepo userRepo;
 
     @GetMapping("/api/services") @ResponseBody
     public Result<?> services(@RequestParam(required=false) String q, javax.servlet.http.HttpSession session) {
@@ -72,8 +73,9 @@ public class ManagerController {
         sessions.manager(session); catalog.deleteGroomer(gid); return Result.success();
     }
     @GetMapping("/api/appointments") @ResponseBody
-    public Result<?> appointments(@RequestParam(required=false) String status, @RequestParam(required=false) String q, javax.servlet.http.HttpSession session) {
-        return Result.success(booking.list(sessions.manager(session), true, status, q), "OK");
+    public Result<?> appointments(@RequestParam(required=false) String status, @RequestParam(required=false) String q,
+            @RequestParam(required=false) Integer page, @RequestParam(required=false) Integer size, javax.servlet.http.HttpSession session) {
+        return Result.success(booking.list(sessions.manager(session), true, status, q, page, size), "OK");
     }
     @GetMapping("/api/appointments/{aid}") @ResponseBody
     public Result<?> appointment(@org.springframework.web.bind.annotation.PathVariable Integer aid, javax.servlet.http.HttpSession session) {
@@ -100,10 +102,11 @@ public class ManagerController {
     }
     @GetMapping("/api/reports") @ResponseBody
     public Result<?> report(@RequestParam(defaultValue="7") String period,
+            @RequestParam(defaultValue="false") boolean summary,
             @RequestParam(required=false) @org.springframework.format.annotation.DateTimeFormat(iso=org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate from,
             @RequestParam(required=false) @org.springframework.format.annotation.DateTimeFormat(iso=org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate to,
             javax.servlet.http.HttpSession session) {
-        sessions.manager(session); return Result.success(reports.report(period, from, to), "OK");
+        sessions.manager(session); return Result.success(reports.report(period, from, to, summary), "OK");
     }
     @GetMapping(value="/api/reports.csv", produces="text/csv;charset=UTF-8") @ResponseBody
     public org.springframework.http.ResponseEntity<String> csv(@RequestParam(defaultValue="7") String period,
@@ -113,11 +116,11 @@ public class ManagerController {
         sessions.manager(session); return org.springframework.http.ResponseEntity.ok().header("Content-Disposition", "attachment; filename=pawpal-report.csv").body(reports.csv(period, from, to));
     }
     @GetMapping("/api/dashboard") @ResponseBody
-    public Result<?> dashboard(@RequestParam(defaultValue="7") String period, javax.servlet.http.HttpSession session) {
-        sessions.manager(session); Map<String,Object> result = reports.report(period, null, null);
-        result.put("customerCount", userService.listAllCustomers_M().size());
+    public Result<?> dashboard(@RequestParam(defaultValue="7") String period, @RequestParam(defaultValue="false") boolean summary, javax.servlet.http.HttpSession session) {
+        sessions.manager(session); Map<String,Object> result = reports.report(period, null, null, summary);
+        result.put("customerCount", userRepo.countByType(0));
         result.put("petCount", catalog.petCount());
-        result.put("pendingAppointments", booking.list(sessions.manager(session), true, "pending", null).size());
+        result.put("pendingAppointments", AppointmentRepo.countCurrent("pending", java.sql.Timestamp.from(java.time.Instant.now())));
         return Result.success(result, "OK");
     }
     @GetMapping("/api/users") @ResponseBody

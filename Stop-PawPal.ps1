@@ -8,4 +8,4 @@ foreach ($record in @(Get-Content -Raw $path | ConvertFrom-Json)) {
         if ($PSCmdlet.ShouldProcess("$($process.ProcessName) PID $($process.Id)", 'Stop PawPal process')) { Stop-Process -Id $process.Id }
     }
 }
-Write-Host 'MySQL data is retained. Stop MySQL separately with: cd backend; docker compose stop mysql'
+Write-Host 'Shared online MySQL remains available; no database data was removed.'
