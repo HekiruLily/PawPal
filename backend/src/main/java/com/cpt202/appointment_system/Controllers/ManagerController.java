@@ -74,8 +74,9 @@ public class ManagerController {
     }
     @GetMapping("/api/appointments") @ResponseBody
     public Result<?> appointments(@RequestParam(required=false) String status, @RequestParam(required=false) String q,
-            @RequestParam(required=false) Integer page, @RequestParam(required=false) Integer size, javax.servlet.http.HttpSession session) {
-        return Result.success(booking.list(sessions.manager(session), true, status, q, page, size), "OK");
+            @RequestParam(required=false) Integer page, @RequestParam(required=false) Integer size,
+            @RequestParam(defaultValue="all") String view, javax.servlet.http.HttpSession session) {
+        return Result.success(booking.list(sessions.manager(session), true, status, q, page, size, view), "OK");
     }
     @GetMapping("/api/appointments/{aid}") @ResponseBody
     public Result<?> appointment(@org.springframework.web.bind.annotation.PathVariable Integer aid, javax.servlet.http.HttpSession session) {

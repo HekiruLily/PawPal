@@ -11,6 +11,49 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class FirebaseServiceTest {
+    @Test void revocationAndProfileReadsOverlapButOnlyFullyVerifiedIdentityIsReturned() {
+        FirebaseService firebase = spy(new FirebaseService(false, "demo-pawpal", "", new ObjectMapper()));
+        var identity = new FirebaseService.Identity("alice", "alice@pawpal.test");
+        CountDownLatch started = new CountDownLatch(3);
+        try {
+            doReturn(identity).when(firebase).verify("token", false);
+            doAnswer(call -> { started.countDown(); assertTrue(started.await(3, TimeUnit.SECONDS)); return identity; })
+                    .when(firebase).verify("token");
+            doAnswer(call -> { started.countDown(); assertTrue(started.await(3, TimeUnit.SECONDS)); return new ObjectMapper().nullNode(); })
+                    .when(firebase).read(anyString());
+            assertEquals(identity, firebase.authenticate("token").identity());
+            verify(firebase).verify("token", false);
+            verify(firebase).verify("token");
+        } finally { firebase.close(); }
+    }
+    @Test void rejectedOrRevokedTokenNeverReturnsTrustedProfile() {
+        FirebaseService firebase = spy(new FirebaseService(false, "demo-pawpal", "", new ObjectMapper()));
+        try {
+            doThrow(new ApiException(401, "invalid signature")).when(firebase).verify("invalid", false);
+            assertEquals(401, assertThrows(ApiException.class, () -> firebase.authenticate("invalid")).getStatus());
+            verify(firebase, never()).read(anyString());
+            doReturn(new FirebaseService.Identity("alice", "alice@pawpal.test")).when(firebase).verify("revoked", false);
+            doThrow(new ApiException(401, "revoked")).when(firebase).verify("revoked");
+            doReturn(new ObjectMapper().nullNode()).when(firebase).read(anyString());
+            assertEquals(401, assertThrows(ApiException.class, () -> firebase.authenticate("revoked")).getStatus());
+        } finally { firebase.close(); }
+    }
+    @Test void revocationTimeoutCancelsCheckAndNeverAcceptsPartialAccount() throws Exception {
+        FirebaseService firebase = spy(new FirebaseService(false, "demo-pawpal", "", new ObjectMapper()));
+        CountDownLatch interrupted = new CountDownLatch(1);
+        org.springframework.test.util.ReflectionTestUtils.setField(firebase, "readTimeoutMs", 100L);
+        try {
+            doReturn(new FirebaseService.Identity("alice", "alice@pawpal.test")).when(firebase).verify("slow", false);
+            doAnswer(call -> {
+                try { Thread.sleep(10000); }
+                catch (InterruptedException e) { interrupted.countDown(); Thread.currentThread().interrupt(); }
+                return null;
+            }).when(firebase).verify("slow");
+            doReturn(new ObjectMapper().nullNode()).when(firebase).read(anyString());
+            assertEquals(503, assertThrows(ApiException.class, () -> firebase.authenticate("slow")).getStatus());
+            assertTrue(interrupted.await(2, TimeUnit.SECONDS));
+        } finally { firebase.close(); }
+    }
     @Test void independentReadsRunTogetherAndDuplicatePathsAreReadOnce() {
         FirebaseService firebase = spy(new FirebaseService(false, "demo-pawpal", "", new ObjectMapper()));
         CountDownLatch started = new CountDownLatch(3);

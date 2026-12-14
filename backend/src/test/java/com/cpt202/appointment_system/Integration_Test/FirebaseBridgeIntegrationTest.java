@@ -35,6 +35,7 @@ class FirebaseBridgeIntegrationTest {
     @Autowired NotificationRepo notifications;
     @Autowired PasswordResetRepo resets;
     @Autowired LoginService login;
+    @Autowired javax.persistence.EntityManagerFactory entityManagerFactory;
     @Autowired FirebaseBookingService guards;
     @MockBean FirebaseService firebase;
     @org.springframework.boot.test.mock.mockito.SpyBean FirebaseBridgeService bridge;
@@ -45,6 +46,11 @@ class FirebaseBridgeIntegrationTest {
         price = 180000; active = true; manager = false;
         when(firebase.verify("valid")).thenReturn(new FirebaseService.Identity("alice", "alice@pawpal.test"));
         when(firebase.verify("invalid")).thenThrow(new ApiException(401, "Invalid token"));
+        when(firebase.authenticate(anyString())).thenAnswer(call -> {
+            FirebaseService.Identity identity = firebase.verify(call.getArgument(0));
+            return new FirebaseService.AuthenticatedAccount(identity,
+                    firebase.readMany(List.of("roles/" + identity.uid(), "users/" + identity.uid())));
+        });
         when(firebase.read(anyString())).thenAnswer(call -> {
             String path = call.getArgument(0);
             if (path.equals("roles/alice")) return json.valueToTree(manager ? "manager" : null);
@@ -68,6 +74,33 @@ class FirebaseBridgeIntegrationTest {
     private JsonNode send(String path) throws Exception {
         return json.readTree(mvc.perform(post(path).header("Authorization", "Bearer valid").contentType(MediaType.APPLICATION_JSON).content(body()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("data");
+    }
+    @Test void unchangedAccountAvoidsWriteTransactionButRoleAndProfileChangesStayFresh() throws Exception {
+        bridge.authenticate("valid");
+        var stats = entityManagerFactory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true); stats.clear();
+        try {
+            assertEquals(0, bridge.authenticate("valid").getType());
+            assertEquals(0, stats.getTransactionCount(), "Unchanged account should only issue an autocommit read");
+            assertEquals(1, stats.getPrepareStatementCount());
+            manager = true;
+            assertEquals(1, bridge.authenticate("valid").getType());
+            manager = false;
+            assertEquals(0, bridge.authenticate("valid").getType());
+            when(firebase.read("users/alice")).thenReturn(json.readTree("{\"name\":\"Updated\",\"phoneNumber\":\"0987654321\"}"));
+            User updated = bridge.authenticate("valid");
+            assertEquals("Updated", updated.getName());
+            assertEquals("0987654321", users.findById(updated.getUid()).orElseThrow().getPhoneNumber());
+        } finally { stats.setStatisticsEnabled(false); }
+    }
+    @Test void firebaseSlotsUseBusyPetKeyWithoutLoadingPetAndCatalog() throws Exception {
+        JsonNode created = send("/Appointment/api/appointments");
+        String date = LocalDate.now(ApiViews.ZONE).plusDays(3).toString();
+        JsonNode data = json.readTree(mvc.perform(post("/Appointment/api/availability?date=" + date)
+                .header("Authorization", "Bearer valid").contentType(MediaType.APPLICATION_JSON).content(body()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("data");
+        assertFalse(data.path("slots").findValuesAsText("startTime").contains(created.path("startTime").asText()));
+        assertEquals(1, pets.count()); assertEquals(1, appointments.count());
     }
     @Test void tokenCreatesUidLinkAndSqlBookingWithStableSnapshotsAndCancellation() throws Exception {
         JsonNode quote = send("/Appointment/api/quote"); assertEquals(180000, quote.path("totalPrice").asInt());
@@ -93,6 +126,11 @@ class FirebaseBridgeIntegrationTest {
             return result;
         });
         String date = LocalDate.now(ApiViews.ZONE).plusDays(3).toString();
+        send("/Appointment/api/quote");
+        mvc.perform(post("/Appointment/api/availability?date=" + date).header("Authorization", "Bearer valid")
+                .contentType(MediaType.APPLICATION_JSON).content(body()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.quote.totalPrice").value(180000))
+                .andExpect(jsonPath("$.data.slots[0].startTime").exists());
         mvc.perform(post("/Appointment/api/slots?date=" + date).header("Authorization", "Bearer valid")
                 .contentType(MediaType.APPLICATION_JSON).content(body())).andExpect(status().isOk());
         assertEquals(0, pets.count()); assertEquals(0, services.count());
@@ -228,6 +266,15 @@ class FirebaseBridgeIntegrationTest {
         env.setProperty("pawpal.firebase.booking-scope", "legacy");
         assertThrows(IllegalStateException.class, () -> check.postProcessBeanFactory(null));
     }
+    @Test void rolledBackLockConflictReleasesOnlyItsOwnReservation() {
+        User user = new User(); user.setFirebaseUid("alice");
+        BookingForm form = new BookingForm(); form.setFirebasePetId("-pet");
+        assertThrows(org.springframework.dao.CannotAcquireLockException.class, () ->
+            guards.reserved(user, form, path -> {
+                throw new org.springframework.dao.CannotAcquireLockException("lock wait timeout");
+            }));
+        verify(firebase).remove(startsWith("petBookings/alice/-pet/spring_"));
+    }
     @Test void uncertainCommitKeepsReservationUntilReconciled() {
         User user = new User(); user.setFirebaseUid("alice");
         BookingForm form = new BookingForm(); form.setFirebasePetId("-pet");
@@ -253,6 +300,21 @@ class FirebaseBridgeIntegrationTest {
         verify(firebase, never()).remove(path);
         verify(firebase, never()).remove("petBookings/alice/-pet/spring_new");
         verify(firebase, never()).remove("petBookings/alice/-pet/external_index");
+    }
+    @Test void reconciliationNeverHoldsSqlTransactionDuringFirebaseIo() throws Exception {
+        long old = Instant.now().minusSeconds(900).toEpochMilli();
+        when(firebase.read("petBookings")).thenAnswer(call -> {
+            assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+            return json.valueToTree(Map.of("alice", Map.of("-pet", Map.of("spring_orphan", Map.of("createdAt", old)))));
+        });
+        doAnswer(call -> {
+            assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+            return null;
+        }).when(firebase).remove("petBookings/alice/-pet/spring_orphan");
+        org.springframework.test.util.ReflectionTestUtils.setField(guards, "enabled", true);
+        try { guards.reconcile(); }
+        finally { org.springframework.test.util.ReflectionTestUtils.setField(guards, "enabled", false); }
+        verify(firebase).remove("petBookings/alice/-pet/spring_orphan");
     }
     @Test void scopedBackendNeverCleansReservationsFromAnotherDatabase() throws Exception {
         org.springframework.test.util.ReflectionTestUtils.setField(guards, "bookingScope", "machine-a");

@@ -1,6 +1,6 @@
 import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import type { ReportData } from '../api/managerApi';
+import type { ReportSummary } from '../api/managerApi';
 import { colors, ui } from '../theme';
 import { fonts } from '../theme/typography';
 import { formatCurrency } from '../utils/currency';
@@ -58,7 +58,7 @@ export function HorizontalBars({ values }: { values: [string, number][] }) {
     </View>
   );
 }
-export function ReportCharts({ data }: { data: ReportData }) {
+export function ReportCharts({ data }: { data: ReportSummary }) {
   const max = Math.max(1, ...data.daily.map(day => day.appointments));
   return (
     <>

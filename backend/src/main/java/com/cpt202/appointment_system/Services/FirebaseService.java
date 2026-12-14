@@ -60,13 +60,45 @@ public class FirebaseService {
     }
     public record Identity(String uid, String email) {}
     public Identity verify(String token) {
+        return verify(token, true);
+    }
+    public Identity verify(String token, boolean checkRevoked) {
         FirebaseApp current = app();
         try {
-            FirebaseToken decoded = FirebaseAuth.getInstance(current).verifyIdToken(token, true);
+            FirebaseToken decoded = FirebaseAuth.getInstance(current).verifyIdToken(token, checkRevoked);
             if (decoded.getEmail() == null) throw new ApiException(401, "Tài khoản cần có email.");
             return new Identity(decoded.getUid(), decoded.getEmail());
         } catch (FirebaseAuthException | IllegalArgumentException e) {
             throw new ApiException(401, "Token Firebase không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.");
+        }
+    }
+    public record AuthenticatedAccount(Identity identity, Map<String, JsonNode> data) {}
+    public AuthenticatedAccount authenticate(String token) {
+        // Signature, issuer, audience and expiry must pass before trusting a path/UID.
+        Identity claims = verify(token, false);
+        String uid = key(claims.uid());
+        java.util.concurrent.Future<Identity> revocation = null;
+        boolean complete = false;
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(readTimeoutMs);
+        try {
+            // Revocation remains mandatory. Its network lookup can overlap the profile reads.
+            revocation = readers.submit(() -> verify(token));
+            Map<String, JsonNode> data = readMany(List.of("roles/" + uid, "users/" + uid));
+            long remaining = deadline - System.nanoTime();
+            if (remaining <= 0) throw new java.util.concurrent.TimeoutException();
+            Identity trusted = revocation.get(remaining, java.util.concurrent.TimeUnit.NANOSECONDS);
+            if (!claims.equals(trusted)) throw new ApiException(401, "Token Firebase không nhất quán.");
+            complete = true;
+            return new AuthenticatedAccount(trusted, data);
+        } catch (java.util.concurrent.RejectedExecutionException | java.util.concurrent.TimeoutException e) {
+            throw new ApiException(503, "Xác thực Firebase quá thời gian hoặc đang quá tải. Hãy thử lại.");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt(); throw new ApiException(503, "Xác thực Firebase bị gián đoạn.");
+        } catch (java.util.concurrent.ExecutionException e) {
+            if (e.getCause() instanceof ApiException) throw (ApiException) e.getCause();
+            throw new ApiException(503, "Không xác thực được Firebase. Hãy thử lại.");
+        } finally {
+            if (!complete && revocation != null) { revocation.cancel(true); readers.purge(); }
         }
     }
     @Value("${pawpal.firebase.read-timeout-ms:8000}") private long readTimeoutMs = 8000;

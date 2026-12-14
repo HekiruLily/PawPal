@@ -65,14 +65,20 @@ public class AppointmentController {
             @RequestBody com.cpt202.appointment_system.Models.BookingForm form, HttpSession session) {
         return Result.success(booking.slots(sessions.customer(session), date, form), "OK");
     }
+    @PostMapping("/api/availability") @org.springframework.web.bind.annotation.ResponseBody
+    public Result<?> availability(@RequestParam @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate date,
+            @RequestBody com.cpt202.appointment_system.Models.BookingForm form, HttpSession session) {
+        return Result.success(booking.availability(sessions.customer(session), date, form), "OK");
+    }
     @PostMapping("/api/appointments") @org.springframework.web.bind.annotation.ResponseBody
     public Result<?> create(@RequestBody com.cpt202.appointment_system.Models.BookingForm form, HttpSession session) {
         return Result.success(booking.create(sessions.customer(session), form), "Đã gửi yêu cầu.");
     }
     @GetMapping("/api/appointments") @org.springframework.web.bind.annotation.ResponseBody
     public Result<?> list(@RequestParam(required = false) String status, @RequestParam(required = false) String q,
-            @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size, HttpSession session) {
-        return Result.success(booking.list(sessions.customer(session), false, status, q, page, size), "OK");
+            @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size,
+            @RequestParam(defaultValue = "all") String view, HttpSession session) {
+        return Result.success(booking.list(sessions.customer(session), false, status, q, page, size, view), "OK");
     }
     @GetMapping("/api/appointments/{aid}") @org.springframework.web.bind.annotation.ResponseBody
     public Result<?> detail(@org.springframework.web.bind.annotation.PathVariable Integer aid, HttpSession session) {

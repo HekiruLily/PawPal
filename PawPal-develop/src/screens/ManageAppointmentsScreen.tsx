@@ -6,12 +6,9 @@ import { useApiData } from '../hooks/useApiData';
 import { groomerApi } from '../api/groomerApi';
 import type { Appointment, AppointmentStatus } from '../api/appointmentApi';
 import {
-  appointmentServices,
   effectiveStatus,
   statusLabels,
-  storeDate,
 } from '../utils/appointments';
-import { searchText } from '../utils/validators';
 import { TopBar } from '../components/TopBar';
 import { SearchBar } from '../components/SearchBar';
 import { FormField } from '../components/FormField';
@@ -24,13 +21,25 @@ import { ActionButton } from '../components/ActionButton';
 import { colors, ui } from '../theme';
 
 export function ManageAppointmentsScreen({ route }: { route: any }) {
-  const data = useAppointments(true);
   const staff = useApiData(groomerApi.list);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState(
     route.params?.pending ? 'Chờ xác nhận' : 'Tất cả',
   );
   const [today, setToday] = useState(false);
+  const [search, setSearch] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(query.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [query]);
+  const data = useAppointments(true, {
+    view: today ? 'today' : 'all',
+    status: Object.entries(statusLabels).find(
+      ([, label]) => label === filter,
+    )?.[0] as AppointmentStatus | undefined,
+    q: search,
+    size: 10,
+  });
   const [detail, setDetail] = useState<Appointment | null>(null);
   const [assigning, setAssigning] = useState<Appointment | null>(null);
   const [gid, setGid] = useState('');
@@ -40,16 +49,7 @@ export function ManageAppointmentsScreen({ route }: { route: any }) {
       setToday(false);
     }
   }, [route.params]);
-  const rows = data.items.filter(
-    item =>
-      (filter === 'Tất cả' || statusLabels[effectiveStatus(item)] === filter) &&
-      (!today || item.startTime.slice(0, 10) === storeDate()) &&
-      searchText(
-        `${item.reference} ${item.petName} ${
-          item.customerName
-        } ${appointmentServices(item)}`,
-      ).includes(searchText(query)),
-  );
+  const rows = data.items;
   function change(item: Appointment, status: AppointmentStatus) {
     Alert.alert(
       `${statusLabels[status]}?`,
@@ -74,6 +74,20 @@ export function ManageAppointmentsScreen({ route }: { route: any }) {
         contentContainerStyle={ui.content}
         refreshing={data.loading}
         onRefresh={data.reload}
+        ListFooterComponent={
+          data.hasMore || data.moreError ? (
+            <View style={ui.stack}>
+              {data.moreError ? (
+                <Text style={ui.error}>{data.moreError}</Text>
+              ) : null}
+              <ActionButton
+                title="Tải thêm lịch hẹn"
+                loading={data.loadingMore}
+                onPress={data.loadMore}
+              />
+            </View>
+          ) : null
+        }
         ListHeaderComponent={
           <View style={ui.stack}>
             <SearchBar
@@ -90,7 +104,7 @@ export function ManageAppointmentsScreen({ route }: { route: any }) {
             />
             <View style={ui.between}>
               <Text style={ui.meta}>
-                {data.data ? rows.length : '—'} lịch hẹn
+                Đã tải {data.data ? rows.length : '—'} lịch hẹn
               </Text>
               <View style={ui.row}>
                 <Text style={ui.meta}>Hôm nay</Text>

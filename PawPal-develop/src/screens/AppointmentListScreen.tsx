@@ -26,10 +26,16 @@ export function AppointmentListScreen({
   navigation: any;
   route: any;
 }) {
-  const data = useAppointments();
   const [tab, setTab] = useState('Sắp tới');
   const [filter, setFilter] = useState('Tất cả');
   const [detail, setDetail] = useState<Appointment | null>(null);
+  const data = useAppointments(false, {
+    view: tab === 'Sắp tới' ? 'upcoming' : 'history',
+    status: Object.entries(statusLabels).find(
+      ([, label]) => label === filter,
+    )?.[0] as Appointment['status'] | undefined,
+    size: 10,
+  });
   useEffect(() => {
     if (route.params?.history !== undefined) {
       setTab(route.params.history ? 'Lịch sử' : 'Sắp tới');
@@ -83,6 +89,20 @@ export function AppointmentListScreen({
         contentContainerStyle={ui.content}
         refreshing={data.loading}
         onRefresh={data.reload}
+        ListFooterComponent={
+          data.hasMore || data.moreError ? (
+            <View style={ui.stack}>
+              {data.moreError ? (
+                <Text style={ui.error}>{data.moreError}</Text>
+              ) : null}
+              <ActionButton
+                title="Tải thêm lịch hẹn"
+                loading={data.loadingMore}
+                onPress={data.loadMore}
+              />
+            </View>
+          ) : null
+        }
         ListHeaderComponent={
           <View style={ui.stack}>
             <ChipFilterBar

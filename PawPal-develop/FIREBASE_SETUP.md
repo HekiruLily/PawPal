@@ -313,3 +313,18 @@ Rules trong database.rules.json đã triển khai lên pawpal-e40a5 và được
 Sửa hồ sơ thú cưng dùng Firebase transaction so sánh dữ liệu lúc mở form để phát hiện bản cũ và không tạo lại hồ sơ đã xóa. Không thêm trường bắt buộc vào hồ sơ cũ. Dịch vụ dùng revision để làm mới báo giá, chặn chọn trùng thành phần gói và ẩn gói khi thành phần không khả dụng. Khi nâng cấp, cập nhật cả backend để nhận editingAid/version khi lấy giờ cho lịch đang sửa.
 
 Đã kiểm tra APK debug Pixel 7 với Firebase thật và MySQL online qua backend cục bộ. Đã thu hồi quyền manager tạm và dọn thú cưng/dịch vụ/nhân viên thử. Backend có 96 bài kiểm tra đạt, frontend có 55, Rules Emulator có 13 và Auth Emulator có 9 tình huống đạt. Xem backend/docs/VERIFICATION.md về phạm vi, nguồn dữ liệu và các giới hạn. Cloudinary vẫn chưa được cấu hình.
+
+## Tải lịch và báo cáo sau tối ưu giai đoạn 3 — 15/12/2026
+
+Màn lịch khách và quản lý tải 10 bản ghi mỗi trang, áp dụng view/trạng thái/tìm kiếm tại backend trước khi chia trang. Có nút tải thêm, làm mới bắt đầu từ trang đầu, phản hồi cũ bị bỏ khi đổi bộ lọc hoặc tài khoản. Trang chủ lấy đúng một lịch sắp tới gần nhất, dashboard dùng số đếm đầy đủ và tối đa 10 lịch hôm nay. Cập nhật frontend cùng backend hỗ trợ view.
+
+Biểu đồ dùng summary=true. CSV tải riêng khi bấm xem/chia sẻ qua Firebase Bearer và không lấy từ trang đang hiển thị. Tài khoản hoặc kỳ báo cáo thay đổi sẽ hủy hiệu lực kết quả CSV cũ. Thú cưng/dịch vụ tiếp tục dùng Firebase JS SDK, Auth, RTDB và Cloudinary theo cấu trúc hiện tại.
+
+Backend đã qua 102 bài kiểm tra, frontend có 58 bài đạt, TypeScript và ESLint đạt. Bài đo và các giới hạn trên MySQL online/Firebase thật nằm trong backend/docs/VERIFICATION.md. Giai đoạn này không thay đổi Security Rules hoặc cấu hình cloud.
+
+
+## Gộp báo giá và giờ trống — 15/12/2026
+
+Form đặt/sửa lịch dùng appointmentApi.availability → POST /Appointment/api/availability?date=... trả {quote, slots}. Cập nhật backend và frontend cùng nhau để có route này. Khi sửa giữ editingAid/version; khi đổi ngày, nhân viên, thú cưng hoặc revision dịch vụ thì tải lại một snapshot, bỏ kết quả cũ. Quote/slots riêng vẫn tương thích với client cũ. Giờ trống không giữ chỗ; lúc gửi server đọc lại dữ liệu và đối chiếu xung đột/giá/version.
+
+Không thay Firebase JS SDK, Rules, luồng thú cưng/dịch vụ hoặc cấu hình cloud. Backend có 108 bài kiểm tra, frontend 58 bài đạt, TypeScript/ESLint đạt; Rules Emulator 13 bài và Auth Emulator 9 tình huống đạt. Đã thử tranh lịch qua hai Spring process với MySQL online/Firebase thật và kiểm tra quyền/token thu hồi thật. Thu hồi manager QA, xóa thú cưng/guard thử, khôi phục nhân viên QA và hủy toàn bộ 8 lịch thử. Lượt này kiểm tra API cloud và tự động, chưa chạy lại giao diện Android. Số đo và giới hạn nằm trong backend/docs/VERIFICATION.md.

@@ -7,6 +7,12 @@ export type AppointmentStatus =
   | 'cancelled'
   | 'rejected'
   | 'expired';
+export type AppointmentFilters = {
+  view?: 'all' | 'upcoming' | 'history' | 'today' | 'agenda';
+  status?: AppointmentStatus;
+  q?: string;
+  size?: number;
+};
 export type Appointment = {
   aid: number;
   reference?: string;
@@ -58,9 +64,19 @@ export type BookingDraft = {
 };
 
 export const appointmentApi = {
-  list: (manager = false) =>
+  list: (manager = false, filters?: AppointmentFilters & { page?: number }) =>
     backendRequest(
-      manager ? '/maintain/api/appointments' : '/Appointment/api/appointments',
+      (manager
+        ? '/maintain/api/appointments'
+        : '/Appointment/api/appointments') +
+        (filters
+          ? '?' +
+            new URLSearchParams(
+              Object.entries(filters)
+                .filter(([, value]) => value !== undefined && value !== '')
+                .map(([key, value]) => [key, String(value)]),
+            ).toString()
+          : ''),
       {},
       manager,
     ) as Promise<Appointment[]>,
@@ -69,6 +85,24 @@ export const appointmentApi = {
       '/Appointment/api/quote',
       jsonBody('POST', { firebasePetId, firebaseServiceIds }),
     ) as Promise<Quote>,
+  availability: (
+    date: string,
+    firebasePetId: string,
+    firebaseServiceIds: string[],
+    groomerId?: number,
+    editingAid?: number,
+    version?: number,
+  ) =>
+    backendRequest(
+      `/Appointment/api/availability?date=${encodeURIComponent(date)}`,
+      jsonBody('POST', {
+        firebasePetId,
+        firebaseServiceIds,
+        groomerId,
+        editingAid,
+        version,
+      }),
+    ) as Promise<{ quote: Quote; slots: Slot[] }>,
   slots: (
     date: string,
     firebasePetId: string,
@@ -79,7 +113,13 @@ export const appointmentApi = {
   ) =>
     backendRequest(
       `/Appointment/api/slots?date=${encodeURIComponent(date)}`,
-      jsonBody('POST', { firebasePetId, firebaseServiceIds, groomerId, editingAid, version }),
+      jsonBody('POST', {
+        firebasePetId,
+        firebaseServiceIds,
+        groomerId,
+        editingAid,
+        version,
+      }),
     ) as Promise<Slot[]>,
   create: (draft: BookingDraft) =>
     backendRequest(

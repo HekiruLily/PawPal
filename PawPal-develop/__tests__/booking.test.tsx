@@ -72,35 +72,52 @@ test('rejects overlapping packages in either order but permits unrelated service
   expect(selectionConflict([pack, { ...service, id: '2' }])).toBe('');
 });
 test('editing passes the version and refreshes the selected slot on service changes', async () => {
-  const prices = jest.spyOn(appointmentApi, 'quote').mockResolvedValue(quote);
-  const slots = jest.spyOn(appointmentApi, 'slots').mockResolvedValue([slot]);
+  const availability = jest
+    .spyOn(appointmentApi, 'availability')
+    .mockResolvedValue({ quote, slots: [slot] });
   let tree: TestRenderer.ReactTestRenderer;
   await act(async () => {
     tree = TestRenderer.create(<Probe editing />);
   });
-  expect(slots).toHaveBeenCalledWith('2026-12-01', '1', ['1'], undefined, 1, 4);
+  expect(availability).toHaveBeenCalledWith(
+    '2026-12-01',
+    '1',
+    ['1'],
+    undefined,
+    1,
+    4,
+  );
   await act(() => value!.setSlot(slot));
   await act(async () => {
     tree!.update(<Probe editing revision={1} />);
   });
-  expect(prices).toHaveBeenCalledTimes(2);
+  expect(availability).toHaveBeenCalledTimes(2);
   expect(value!.slot).toBeNull();
   await act(() => tree!.unmount());
 });
 test('Firebase keys are preserved for trusted backend mapping, not coerced into SQL ids', async () => {
-  const api = jest.spyOn(appointmentApi, 'quote').mockResolvedValue(quote);
-  jest.spyOn(appointmentApi, 'slots').mockResolvedValue([slot]);
+  const api = jest
+    .spyOn(appointmentApi, 'availability')
+    .mockResolvedValue({ quote, slots: [slot] });
   let tree: TestRenderer.ReactTestRenderer;
   await act(() => {
     tree = TestRenderer.create(<Probe pet="-FirebasePushId" />);
   });
   expect(value!.error).toBe('');
-  expect(api).toHaveBeenCalledWith('-FirebasePushId', ['1']);
+  expect(api).toHaveBeenCalledWith(
+    '2026-12-01',
+    '-FirebasePushId',
+    ['1'],
+    undefined,
+    undefined,
+    undefined,
+  );
   await act(() => tree!.unmount());
 });
 test('submission keeps the reviewed discount, duration, assigned staff and edit version', async () => {
-  jest.spyOn(appointmentApi, 'quote').mockResolvedValue(quote);
-  jest.spyOn(appointmentApi, 'slots').mockResolvedValue([slot]);
+  jest
+    .spyOn(appointmentApi, 'availability')
+    .mockResolvedValue({ quote, slots: [slot] });
   const update = jest
     .spyOn(appointmentApi, 'update')
     .mockResolvedValue(appointment);
@@ -124,53 +141,58 @@ test('submission keeps the reviewed discount, duration, assigned staff and edit 
   await act(() => tree!.unmount());
 });
 test('a stale price response cannot replace slots for a newly selected date', async () => {
-  let resolveOld: (value: typeof quote) => void;
+  let resolveOld: (value: {
+    quote: typeof quote;
+    slots: (typeof slot)[];
+  }) => void;
   jest
-    .spyOn(appointmentApi, 'quote')
+    .spyOn(appointmentApi, 'availability')
     .mockImplementationOnce(
       () =>
         new Promise(resolve => {
           resolveOld = resolve;
         }),
     )
-    .mockResolvedValue(quote);
-  jest
-    .spyOn(appointmentApi, 'slots')
-    .mockResolvedValueOnce([slot])
-    .mockResolvedValueOnce([
-      { ...slot, startTime: '2026-12-02T11:00:00+07:00' },
-    ]);
+    .mockResolvedValue({
+      quote,
+      slots: [{ ...slot, startTime: '2026-12-02T11:00:00+07:00' }],
+    });
   let tree: TestRenderer.ReactTestRenderer;
   await act(() => {
     tree = TestRenderer.create(<Probe />);
   });
   await act(async () => tree!.update(<Probe date="2026-12-02" />));
-  await act(async () => resolveOld!(quote));
+  await act(async () => resolveOld!({ quote, slots: [slot] }));
   expect(value!.slots[0].startTime).toBe('2026-12-02T11:00:00+07:00');
   await act(() => tree!.unmount());
 });
 test.each([
   ['Giá đã thay đổi.', 'Giá đã thay đổi.'],
-  ['Network request failed', 'Chưa rõ kết quả. Kiểm tra Lịch hẹn trước khi gửi lại.'],
-])('booking clears the slot and reports %s without resending', async (reason, message) => {
-  jest.spyOn(appointmentApi, 'quote').mockResolvedValue(quote);
-  jest.spyOn(appointmentApi, 'slots').mockResolvedValue([slot]);
-  jest
-    .spyOn(appointmentApi, 'create')
-    .mockRejectedValue(new Error(reason));
-  let tree: TestRenderer.ReactTestRenderer;
-  await act(async () => {
-    tree = TestRenderer.create(<Probe />);
-  });
-  await act(() => value!.setSlot(slot));
-  await act(async () => {
-    expect(await value!.submit()).toBeNull();
-  });
-  expect(value!.error).toBe(message);
-  expect(appointmentApi.create).toHaveBeenCalledTimes(1);
-  expect(value!.slot).toBeNull();
-  await act(() => tree!.unmount());
-});
+  [
+    'Network request failed',
+    'Chưa rõ kết quả. Kiểm tra Lịch hẹn trước khi gửi lại.',
+  ],
+])(
+  'booking clears the slot and reports %s without resending',
+  async (reason, message) => {
+    jest
+      .spyOn(appointmentApi, 'availability')
+      .mockResolvedValue({ quote, slots: [slot] });
+    jest.spyOn(appointmentApi, 'create').mockRejectedValue(new Error(reason));
+    let tree: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      tree = TestRenderer.create(<Probe />);
+    });
+    await act(() => value!.setSlot(slot));
+    await act(async () => {
+      expect(await value!.submit()).toBeNull();
+    });
+    expect(value!.error).toBe(message);
+    expect(appointmentApi.create).toHaveBeenCalledTimes(1);
+    expect(value!.slot).toBeNull();
+    await act(() => tree!.unmount());
+  },
+);
 test('cancellation and expiry use real instants, and the shop date is UTC+7', () => {
   const start = Date.parse(slot.startTime);
   expect(canCancel(appointment, start - 1)).toBe(true);

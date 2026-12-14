@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { ScrollView, Share, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { managerApi } from '../api/managerApi';
@@ -16,16 +17,65 @@ import {
 } from '../components/ReportCharts';
 import { formatCurrency } from '../utils/currency';
 import { statusLabels } from '../utils/appointments';
-import { reportCsv } from '../utils/reportCsv';
+import { useAuth } from '../context/AuthContext';
+import { errorMessage } from '../utils/errors';
 import { ui } from '../theme';
 
 export function ReportsScreen({ navigation }: { navigation: any }) {
   const [period, setPeriod] = useState('7');
   const [preview, setPreview] = useState(false);
-  const result = useApiData(() => managerApi.getReports(period), period);
+  const result = useApiData(() => managerApi.getReportSummary(period), period);
+  const { user } = useAuth();
+  const csvScope = `${user?.uid}:${period}`;
+  const current = useRef({ scope: csvScope, generation: 0, active: true });
+  const [exporting, setExporting] = useState(false);
+  const [exported, setExported] = useState({ scope: '', text: '' });
+  useFocusEffect(
+    useCallback(() => {
+      const request = current.current;
+      request.scope = csvScope;
+      request.active = true;
+      request.generation++;
+      setPreview(false);
+      setExporting(false);
+      return () => {
+        request.active = false;
+        request.generation++;
+      };
+    }, [csvScope]),
+  );
   const { showError } = useToast();
   const data = result.data;
-  const csv = data ? reportCsv(data.appointments) : '';
+  const csv = exported.scope === csvScope ? exported.text : '';
+  async function exportCsv(share: boolean) {
+    if (exporting) return;
+    const request = current.current;
+    const generation = ++request.generation;
+    const scope = csvScope;
+    setExporting(true);
+    try {
+      const value = await managerApi.getReportCsv(period);
+      if (
+        !request.active ||
+        request.scope !== scope ||
+        request.generation !== generation
+      )
+        return;
+      setExported({ scope, text: value });
+      if (share)
+        await Share.share({
+          title: 'PawPal · Báo cáo lịch hẹn.csv',
+          message: value,
+        });
+      else setPreview(true);
+    } catch (reason) {
+      if (request.active && request.scope === scope)
+        showError(errorMessage(reason));
+    } finally {
+      if (request.active && request.generation === generation)
+        setExporting(false);
+    }
+  }
   return (
     <SafeAreaView edges={['top', 'bottom']} style={ui.screen}>
       <TopBar
@@ -62,16 +112,8 @@ export function ReportsScreen({ navigation }: { navigation: any }) {
           title="Chia sẻ CSV"
           icon="download"
           disabled={!data || result.loading}
-          onPress={async () => {
-            try {
-              await Share.share({
-                title: 'PawPal · Báo cáo lịch hẹn.csv',
-                message: csv,
-              });
-            } catch {
-              showError('Không thể mở bảng chia sẻ. Vui lòng thử lại.');
-            }
-          }}
+          loading={exporting}
+          onPress={() => exportCsv(true)}
         />
         {data ? (
           <>
@@ -88,7 +130,8 @@ export function ReportsScreen({ navigation }: { navigation: any }) {
             <ActionButton
               title={preview ? 'Ẩn dữ liệu CSV' : 'Xem dữ liệu CSV'}
               variant="secondary"
-              onPress={() => setPreview(!preview)}
+              loading={exporting}
+              onPress={() => (preview ? setPreview(false) : exportCsv(false))}
             />
             {preview ? (
               <View style={ui.card}>

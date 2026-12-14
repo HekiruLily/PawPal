@@ -91,3 +91,83 @@ Kiểm chứng:
 - Sửa các lỗi quan sát được trong lượt này gồm tạo liên kết tài khoản đồng thời, thông báo permission_denied, trạng thái thông báo tiếng Anh và xử lý khi thao tác nhân viên báo mất kết nối sau khi SQL đã ghi. Khi chưa rõ kết quả, app tải lại danh sách và yêu cầu kiểm tra trước khi gửi lại.
 - Profile online hiện kiểm tra TLS VERIFY_IDENTITY, múi giờ session, booking scope riêng và ddl-auto=validate ngay cả khi chạy từ IDE. Không chạy tác vụ tự đổi schema/dữ liệu cũ trong profile online. Các thành viên cần cập nhật backend cùng frontend để dùng tham số sửa lịch mới.
 - Giới hạn còn lại gồm Cloudinary chưa có cấu hình, chưa thử hoàn thành lịch/doanh thu trên cloud thật, chưa gửi email khôi phục thật và chưa tái hiện lỗi mất mạng sau bản sửa cuối. Không dùng số đếm test hoặc bài kiểm tra giao diện này để kết luận hiệu năng tải lớn hay hoàn tất mọi chức năng.
+
+## Giai đoạn 3, đo trên MySQL online và Firebase thật — 15/12/2026
+
+Giữ Spring cục bộ, MySQL online qua TLS, Firebase cloud và cấu trúc thư mục hiện có. Đã giảm các lần đọc lặp khi tạo lịch, chỉ refresh nhân viên đã chọn trong khi vẫn giữ khóa lịch chung, tải quan hệ JPA bằng join/batch, xử lý hết hạn tối đa 100 lịch mỗi lượt và không khóa lịch khi không có bản ghi đến hạn. Đối chiếu Firebase đọc dữ liệu ngoài giao dịch SQL, xác minh trạng thái và phạm vi trong đoạn khóa ngắn rồi dọn chỉ mục ngoài giao dịch. Giữ cơ chế khóa chống đặt trùng.
+
+Frontend tải từng trang 10 lịch sau khi lọc thời gian/quyền/trạng thái trên server. Trang chủ lấy một lịch gần nhất, dashboard lấy tối đa 10 lịch hôm nay và số đếm đầy đủ từ aggregate. Biểu đồ dùng summary=true, CSV tải riêng đủ dữ liệu khi bấm xem/chia sẻ, kèm Firebase Bearer và kiểm tra tài khoản hiện tại.
+
+Bài đo trước và sau gồm cùng 6 nghiệp vụ, mỗi bản 144 yêu cầu, chia mức đồng thời 1 và 5, 12 mẫu mỗi API mỗi mức. Warmup 12 yêu cầu được ghi riêng. Heap Java 384 MB, pool tối đa 3 kết nối, cùng MySQL/Firebase, giả lập Pixel 7 vẫn chạy. Không chạy Maven hoặc bài ghi lịch trong các lượt đo. Bản mới dùng trang đầu 10 lịch và summary=true cho hai API báo cáo, phản ánh thay đổi cách tải dữ liệu của app. Các API cũ không truyền tham số vẫn trả dữ liệu đầy đủ.
+
+| Mức đồng thời | p95 trước | p95 sau | Giảm p95 | Throughput trước | Throughput sau |
+|---|---|---|---|---|---|
+| 1 | 11.31 s | 6.15 s | 45.6% | 0.18 req/s | 0.24 req/s |
+| 5 | 14.66 s | 7.77 s | 47.0% | 0.56 req/s | 0.93 req/s |
+
+| API ở mức đồng thời 5 | p95 trước | p95 sau | Giảm | Dung lượng trước | Dung lượng sau |
+|---|---|---|---|---|---|
+| Danh sách lịch | 10.53 s | 6.17 s | 41.5% | 10430 B | 6211 B |
+| Dashboard | 16.39 s | 9.00 s | 45.1% | 11043 B | 643 B |
+| Báo cáo | 14.45 s | 7.77 s | 46.2% | 10987 B | 587 B |
+| Giờ trống | 7.87 s | 7.56 s | 3.9% | 943 B | 943 B |
+| Báo giá | 9.62 s | 5.76 s | 40.1% | 288 B | 288 B |
+| Nhân viên | 11.88 s | 6.07 s | 48.9% | 821 B | 821 B |
+
+Không có lỗi HTTP trong 288 yêu cầu đo. Dung lượng phản hồi trung bình giảm từ 5752 xuống 1582 byte, tương đương 72.5%.
+
+Lượt tuần tự có p95 tổng tốt hơn nhưng trung vị tổng tăng từ 3,69 lên 3,79 giây. Báo giá, giờ trống và nhân viên trong lượt đó vẫn chậm hơn. Vì vậy đã đo thêm xen kẽ bản cũ cổng 8082 và mới cổng 8080, cùng heap 384 MB, cùng API và dữ liệu. Mỗi API có 6 cặp, đổi thứ tự trước/sau ở từng vòng.
+
+| API xen kẽ | Trung vị bản cũ | Trung vị bản mới |
+|---|---|---|
+| Báo giá | 3.67 s | 3.38 s |
+| Giờ trống | 4.60 s | 4.86 s |
+| Nhân viên | 3.77 s | 3.86 s |
+
+Kiểm tra chức năng sau tối ưu
+
+- Đối chiếu phân trang, summary, CSV đủ dữ liệu và lịch gần nhất với danh sách đầy đủ trên cloud.
+- Ba lượt tranh lịch qua hai backend cùng dùng MySQL online, mỗi lượt một thành công và bốn phản hồi 409.
+- Lượt tranh lịch 1, 5 yêu cầu qua hai backend, trạng thái [200, 409, 409, 409, 409], thời gian 8.26–17.07 giây.
+- Lượt tranh lịch 2, 5 yêu cầu qua hai backend, trạng thái [200, 409, 409, 409, 409], thời gian 6.46–11.92 giây.
+- Lượt tranh lịch 3, 5 yêu cầu qua hai backend, trạng thái [200, 409, 409, 409, 409], thời gian 6.38–12.76 giây.
+
+Lượt kiểm tra cloud đầu phát hiện guard còn lại khi SQL trả lỗi chờ khóa. Đã sửa để dọn riêng reservation của giao dịch đã rollback chắc chắn, vẫn giữ guard khi chưa rõ kết quả commit. Lặp lại ba lượt trên bản cuối và xác nhận thú cưng QA xóa được bằng quyền chủ sở hữu. Các lịch thử được hủy, không tạo doanh thu. Bài đo đọc phía trên được thực hiện trước bản bổ sung này, các đường xử lý đọc và cấu hình kết nối giữ nguyên. Maven verify có 102 bài đạt, Jest có 58 bài đạt, TypeScript và ESLint các file đổi đạt. Kiểm thử gồm hơn hai trang dữ liệu, quyền chủ lịch, ngày Việt Nam, thứ tự ổn định, hủy/sửa/version, hai tác vụ hết hạn không gửi trùng thông báo và Firebase I/O không giữ giao dịch SQL. CSV có 45 lịch/thú cưng khác nhau được kiểm tra chỉ cần tối đa 4 câu SQL để tải quan hệ, thay cho truy vấn riêng từng bản ghi. Kiểm thử tự động dùng H2 và gateway Firebase mock. Kiểm tra cloud ở trên dùng dữ liệu thật với hồ sơ QA tạm.
+
+Đã kiểm tra trên APK debug Pixel 7 chạy bundle mới từ Metro. Màn quản lý hiển thị 10 lịch ban đầu, nút tải thêm đưa số đã tải lên 20, tìm kiếm đặt lại phân trang và trả đủ 6 lịch QA. Màn báo cáo đổi kỳ và tải CSV khi bấm xem thành công. Đã thu hồi quyền manager tạm, tắt backend phụ và kiểm tra cả 6 lịch QA đều cancelled, không còn thú cưng hoặc chỉ mục giữ lịch của lượt thử.
+
+Giới hạn gồm dữ liệu nhỏ, ít danh tính, bài đo ngắn trên một máy Windows. p95 từng API chỉ có 12 mẫu và đường truyền tới MySQL/Firebase biến động. Không suy ra tải production hoặc cam kết mọi API dưới 15 giây. Một phản hồi tranh lịch trên bản cuối mất 17,07 giây, vượt timeout 15 giây của app. Khóa lịch chung vẫn là giới hạn với tải ghi đồng thời. Giờ trống chưa có cải thiện rõ trong phép đo xen kẽ, trung vị tăng khoảng 5,8%. Tìm kiếm tiếng Việt vẫn quét batch, phân trang dùng offset cần kéo làm mới khi dữ liệu máy khác thay đổi. Cloudinary vẫn thiếu cấu hình. Không đổi schema, Rules hoặc timeout frontend để tạo kết quả đo.
+
+Bằng chứng cục bộ nằm trong _pawpal_audit_tmp/phase3-performance-before.json, phase3-performance-after.json, phase3-paired-result.json, phase3-live-result.json và phase3-maven-final.log. Không đưa token, mật khẩu, khóa Admin hoặc dữ liệu QA vào Git.
+
+
+## Bổ sung tối ưu giờ trống và tranh lịch — 15/12/2026
+
+Giữ nguyên các tầng Controllers/Services/Repositories/Models và frontend api/hooks, không đổi tên thư mục hoặc file hiện có. Thêm ScheduleEntry.java trong Models theo kiểu đặt tên Java hiện hữu. Truy vấn lịch bận trả projection ID/khóa Firebase/khoảng giờ thay vì tải các entity và quan hệ danh mục/hồ sơ. Chỉ đọc lịch còn chặn giờ, kể cả accepted cũ, không đưa pending hết hạn vào lịch bận. Lấy khóa thú cưng từ projection tránh SELECT thú cưng riêng khi chỉ xem giờ trống. Khóa lịch chung và kiểm tra lại chủ sở hữu/giá/version vẫn giữ cho thao tác ghi.
+
+Báo giá Firebase không giữ transaction SQL khi gọi mạng. Create/edit dùng các entity vừa đồng bộ từ snapshot mới lấy của chính request, tránh truy vấn lặp trong đoạn khóa. Auth xác minh chữ ký/issuer/audience/hạn trước khi tin UID, rồi chạy kiểm tra thu hồi song song với đọc role/hồ sơ. Chỉ trả danh tính sau khi cả hai đạt; lỗi hoặc quá thời gian bị từ chối. Tài khoản SQL có dữ liệu khớp Firebase vừa đọc chỉ cần SELECT, không mở transaction ghi. Role/profile đổi vẫn đồng bộ ngay, không cache quyền hoặc token đã xác minh giữa request.
+
+Frontend useBooking gọi POST /Appointment/api/availability?date=... trả {quote, slots} từ một snapshot thay cho hai request song song quote/slots. Giữ các API cũ tương thích, bỏ phản hồi cũ khi đổi lựa chọn, làm mới khi revision dịch vụ đổi và giữ editingAid/version. Đặt/sửa vẫn đọc lại Firebase và đối chiếu báo giá, không coi giờ trống là reservation.
+
+Bài đo bản cuối xen kẽ bản trước lượt sửa này (8082) và bản mới (8080), đảo thứ tự từng vòng, cùng tài khoản/lựa chọn/ngày/dữ liệu cloud, heap 384 MB mỗi tiến trình, pool 3, MySQL online TLS và Firebase thật. 8 cặp API slots, 8 cặp luồng form; mọi cặp đối chiếu response bằng nhau. Luồng form cũ là hai request đồng thời, bản mới một request availability. Tổng 40 request được tính thời gian, warmup ghi ngoài phép đo, không chạy ghi lịch/Maven cùng lúc.
+
+| Phép đo | Trước | Sau | Giảm |
+|---|---|---|---|
+| API giờ trống, trung vị 8 cặp | 3.76 s | 2.50 s | 33.4% |
+| Báo giá + giờ trống cho form, trung vị 8 cặp | 4.63 s | 2.48 s | 46.5% |
+| Tranh lịch, request chậm nhất trong 3 lượt x 5 | 17.07 s | 8.12 s | 52.4% |
+
+p95 trong 8 mẫu/API thực chất là mẫu lớn nhất, chỉ dùng tham khảo. API giờ trống p95 3.99 → 2.92 giây, luồng form 4.87 → 3.38 giây. Kết quả trên là độ trễ HTTP; không đo thời gian render hoặc animation Android. Bản thử trung gian chỉ thay projection/auth song song chưa cải thiện giờ trống ổn định, nên đã bổ sung bỏ transaction tài khoản không đổi và bỏ tra cứu thú cưng riêng, sau đó mới đo xen kẽ bản cuối. Không dùng số của bản trung gian để báo cải thiện.
+
+Kiểm chứng chức năng và bảo mật bản cuối
+
+- Maven verify 108 bài đạt, 0 lỗi; H2/JPA và gateway Firebase mock. Kiểm tra projection lịch đang bận/trạng thái cũ, không ghi catalog khi xem giờ, Firebase I/O ngoài transaction, bỏ transaction khi tài khoản không đổi, cập nhật/thu hồi quyền, token bị thu hồi/sai/quá hạn tác vụ, tranh lịch và version.
+- Jest 58 bài/13 suite đạt, TypeScript và ESLint file TypeScript thay đổi đạt. Rules Emulator 13 bài và Auth Emulator 9 tình huống đạt trên demo-pawpal cô lập; không đổi/deploy Rules trong lượt này.
+- Hai tiến trình bản mới cùng MySQL online/Firebase thật, ba lượt tranh một slot, mỗi lượt 1 HTTP 200 + 4 HTTP 409, không 500 hoặc timeout. Request thành công 4.27 / 3.88 / 3.66 giây; chậm nhất các lượt 8.12 / 7.68 / 7.90 giây. Cả 15 request dưới timeout 15 giây của app trong phép thử này.
+- Cùng thú cưng khác nhân viên chỉ một thành công; khác thú cưng cùng nhân viên chỉ một thành công; khác thú cưng và nhân viên cả hai thành công. Sửa với editingAid/version, chặn bản cũ, xác nhận và hủy đạt trên cloud. Response availability khớp hai API riêng; thú cưng ngoài quyền trả 404, token sai trả 401.
+- Tài khoản QA riêng được cấp/thu hồi manager tạm: cùng token phản ánh quyền mới ngay ở request tiếp theo. Token thật sau thu hồi phiên trả 401, đăng nhập mới trả 200. Vai trò manager tạm đã gỡ. Không thay mật khẩu hoặc thu hồi phiên tài khoản thành viên khác.
+- Đọc MySQL độc lập qua TLS xác nhận 8 lịch QA mới đều cancelled, cùng snapshot 420000 đồng/150 phút; một lịch đã sửa rồi xác nhận/hủy, version API khớp SQL. Đã xóa cả hai thú cưng qua Rules client, xác nhận không còn guard QA, khôi phục nhân viên QA cũ về tạm ngưng, tắt backend phụ và Emulator. Giữ lịch/thông báo QA làm lịch sử, không tạo doanh thu hoàn thành. Backend chính tiếp tục chạy profile online.
+
+Giới hạn còn lại là mẫu nhỏ, ít danh tính, đường truyền tới MySQL/Firebase biến động và khóa lịch chung còn tuần tự hóa thao tác ghi. Mức tối đa 17.07 giây trước đây và 8.12 giây sau là hai lượt đo ngắn cùng kịch bản, không phải cam kết độ trễ mọi request hoặc chứng nhận tải production. Chưa chạy lại giao diện Android trong lượt bổ sung này; thay đổi frontend được kiểm tra bằng Jest/TypeScript và API cloud. Cloudinary vẫn chưa cấu hình. Không tăng timeout, đổi schema hoặc giảm kiểm tra quyền để tạo kết quả đo.
+
+Bằng chứng cục bộ: slots-paired-performance.json, slots-live-result.json, slots-auth-result.json, slots-sql-final.json, slots-maven-final.log, slots-emulator.log và slots-auth-emulator-result.json trong _pawpal_audit_tmp/. Không đưa token, mật khẩu, khóa Admin hoặc công cụ QA vào Git.

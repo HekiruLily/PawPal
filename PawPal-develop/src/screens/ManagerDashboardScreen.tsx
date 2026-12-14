@@ -29,7 +29,7 @@ import { fonts } from '../theme/typography';
 export function ManagerDashboardScreen({ navigation }: { navigation: any }) {
   const [period, setPeriod] = useState('7');
   const data = useApiData(() => managerApi.getDashboard(period), period);
-  const appointments = useAppointments(true);
+  const appointments = useAppointments(true, { view: 'agenda', size: 10 });
   const report = data.data;
   const today = appointments.items
     .filter(
@@ -78,7 +78,10 @@ export function ManagerDashboardScreen({ navigation }: { navigation: any }) {
             </View>
             <View style={styles.today}>
               <Text style={styles.todayCount}>
-                {appointments.data ? today.length : '—'}
+                {report
+                  ? report.daily.find(day => day.date === storeDate())
+                      ?.appointments || 0
+                  : '—'}
               </Text>
               <Text style={ui.meta}>Lịch hôm nay</Text>
             </View>

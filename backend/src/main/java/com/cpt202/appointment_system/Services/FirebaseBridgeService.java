@@ -26,11 +26,19 @@ public class FirebaseBridgeService {
         this.transactions = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
     }
     public User authenticate(String token) {
-        FirebaseService.Identity identity = firebase.verify(token);
+        FirebaseService.AuthenticatedAccount authenticated = firebase.authenticate(token);
+        FirebaseService.Identity identity = authenticated.identity();
         String uid = FirebaseService.key(identity.uid());
-        Map<String, JsonNode> account = firebase.readMany(List.of("roles/" + uid, "users/" + uid));
+        Map<String, JsonNode> account = authenticated.data();
         boolean manager = "manager".equals(account.get("roles/" + uid).asText());
         JsonNode profile = account.get("users/" + uid);
+        // Fresh Firebase authorization + a single SQL read; unchanged profiles need no write transaction.
+        User existing = users.findByFirebaseUid(uid).orElse(null);
+        if (existing != null && Objects.equals(existing.getEmail(), identity.email().toLowerCase(Locale.ROOT))
+                && Objects.equals(existing.getType(), manager ? 1 : 0)
+                && Objects.equals(existing.getName(), profile.path("name").asText(identity.email()))
+                && Objects.equals(existing.getPhoneNumber(), profile.path("phoneNumber").asText(null))
+                && Objects.equals(existing.getAddress(), profile.path("address").asText(null))) return existing;
         synchronized (accountLocks[Math.floorMod(uid.hashCode(), accountLocks.length)]) {
             return transactions.execute(status -> syncAccount(identity, uid, manager, profile));
         }
@@ -74,8 +82,8 @@ public class FirebaseBridgeService {
         return selection;
     }
     /** Apply an already validated request snapshot. No network I/O under SQL locks. */
-    public void selection(User user, BookingForm form, Selection prepared) {
-        if (prepared == null) return;
+    public List<ServiceType> selection(User user, BookingForm form, Selection prepared) {
+        if (prepared == null) return null;
         String uid = FirebaseService.key(user.getFirebaseUid()), petId = FirebaseService.key(form.getFirebasePetId());
         JsonNode source = prepared.pet();
         Pet pet = pets.findByFirebaseKey(uid + "/" + petId).orElseGet(Pet::new);
@@ -89,8 +97,13 @@ public class FirebaseBridgeService {
                 .map(path -> path.substring("services/".length())).toList();
         services.findByFirebaseKeyIn(keys).forEach(service -> linked.put(service.getFirebaseKey(), service));
         List<Integer> ids = new ArrayList<>();
-        for (String id : form.getFirebaseServiceIds().stream().sorted().toList()) ids.add(syncService(id, prepared.services(), linked).getSid());
+        List<ServiceType> selected = new ArrayList<>();
+        for (String id : form.getFirebaseServiceIds().stream().sorted().toList()) {
+            ServiceType service = syncService(id, prepared.services(), linked);
+            selected.add(service); ids.add(service.getSid());
+        }
         form.setServiceIds(ids);
+        return selected;
     }
     private ServiceType syncService(String id, Map<String, JsonNode> data, Map<String, ServiceType> linked) {
         ServiceType service = linked.computeIfAbsent(id, key -> new ServiceType());

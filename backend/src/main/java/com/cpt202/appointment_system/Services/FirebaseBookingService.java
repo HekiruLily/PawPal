@@ -19,10 +19,14 @@ public class FirebaseBookingService {
     private final FirebaseService firebase;
     private final AppointmentRepo appointments;
     private final GroomerRepo groomers;
+    private final TransactionTemplate reconciliation;
     @org.springframework.beans.factory.annotation.Value("${pawpal.firebase.enabled:false}") private boolean enabled;
     @org.springframework.beans.factory.annotation.Value("${pawpal.firebase.booking-scope:legacy}") private String bookingScope = "legacy";
-    public FirebaseBookingService(FirebaseService firebase, AppointmentRepo appointments, GroomerRepo groomers) {
+    public FirebaseBookingService(FirebaseService firebase, AppointmentRepo appointments, GroomerRepo groomers,
+            org.springframework.transaction.PlatformTransactionManager transactions) {
         this.firebase = firebase; this.appointments = appointments; this.groomers = groomers;
+        reconciliation = new TransactionTemplate(transactions);
+        reconciliation.setTimeout(15);
     }
     public String reserve(User user, BookingForm form) {
         if (user.getFirebaseUid() == null) return null;
@@ -35,6 +39,11 @@ public class FirebaseBookingService {
     public <T> T reserved(User user, BookingForm form, java.util.function.Function<String, T> work) {
         String path = reserve(user, form);
         try { return work.apply(path); }
+        catch (org.springframework.dao.ConcurrencyFailureException rolledBack) {
+            // TransactionTemplate has rolled back lock/version conflicts before returning here.
+            if (path != null) removeSafely(path);
+            throw rolledBack;
+        }
         catch (org.springframework.transaction.TransactionException | org.springframework.dao.DataAccessException uncertain) {
             // The database may have committed before the connection failed.
             // Keep the guard until reconciliation can check the durable state.
@@ -66,23 +75,39 @@ public class FirebaseBookingService {
     }
     /** SQL and RTDB cannot share a transaction. Retry terminal guards and recover abandoned reservations. */
     @Scheduled(fixedDelayString = "${pawpal.firebase.reconcile-interval:60000}", initialDelayString = "${pawpal.firebase.reconcile-interval:60000}")
-    @Transactional
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public void reconcile() {
         if (!enabled) return;
-        groomers.lockSchedule(); // serialize with create/edit/status so live reservations cannot be removed
-        List<Appointment> linked = appointments.findAll().stream().filter(a -> a.getFirebaseLockKey() != null).toList();
-        Set<String> open = new HashSet<>();
-        for (Appointment a : linked) {
-            if (AppointmentStatus.open(a)) open.add(a.getFirebaseLockKey());
-            else removeSafely(a.getFirebaseLockKey());
-        }
         try {
+            // Network calls run before/after the SQL lock, never while holding it.
             JsonNode root = firebase.read("petBookings");
+            Map<String, Long> candidates = new LinkedHashMap<>();
             root.fields().forEachRemaining(owner -> owner.getValue().fields().forEachRemaining(pet -> pet.getValue().fields().forEachRemaining(lock -> {
                 String path = "petBookings/" + owner.getKey() + "/" + pet.getKey() + "/" + lock.getKey();
-                long created = lock.getValue().path("createdAt").asLong(Long.MAX_VALUE);
-                if (ownsReservation(lock.getKey()) && !open.contains(path) && created < Instant.now().minusSeconds(600).toEpochMilli()) removeSafely(path);
+                if (ownsReservation(lock.getKey())) candidates.put(path, lock.getValue().path("createdAt").asLong(Long.MAX_VALUE));
             })));
+            if (candidates.isEmpty()) return;
+            Set<String> removable = reconciliation.execute(tx -> {
+                groomers.lockSchedule();
+                Map<String, Boolean> linked = new HashMap<>();
+                long now = System.currentTimeMillis();
+                // Scalar projection avoids hydrating every pet, customer, service and staff record.
+                for (Object[] row : appointments.bookingGuards()) {
+                    String state = AppointmentStatus.normalize((String) row[1]);
+                    boolean open = "confirmed".equals(state) || "pending".equals(state)
+                            && row[2] != null && ((java.sql.Timestamp) row[2]).getTime() > now;
+                    linked.merge((String) row[0], open, (first, second) -> first || second);
+                }
+                Set<String> result = new HashSet<>();
+                candidates.forEach((path, created) -> {
+                    // Guards are UUIDs, created once and never reused. Fresh uncommitted creates
+                    // remain protected. Their SQL write is bounded to 15s, well below this 10m grace.
+                    if (Boolean.FALSE.equals(linked.get(path)) || !linked.containsKey(path) && created < now - 600000)
+                        result.add(path);
+                });
+                return result;
+            });
+            removable.forEach(this::removeSafely);
         } catch (RuntimeException e) { log.warn("Firebase booking guard reconciliation unavailable; guards remain locked."); }
     }
 }

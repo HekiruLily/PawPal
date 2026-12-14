@@ -52,20 +52,17 @@ export function useBooking(
     async function load() {
       try {
         const ids = serviceKey.split(',');
-        const [price, times] = await Promise.all([
-          appointmentApi.quote(petId, ids),
-          appointmentApi.slots(
-            date,
-            petId,
-            ids,
-            groomerId,
-            editingAid,
-            version,
-          ),
-        ]);
+        const availability = await appointmentApi.availability(
+          date,
+          petId,
+          ids,
+          groomerId,
+          editingAid,
+          version,
+        );
         if (active) {
-          setQuote(price);
-          setSlots(times);
+          setQuote(availability.quote);
+          setSlots(availability.slots);
         }
       } catch (reason) {
         if (active) setError(errorMessage(reason));

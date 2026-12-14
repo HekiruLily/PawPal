@@ -14,6 +14,31 @@ import com.cpt202.appointment_system.Models.Groomer;
 import com.cpt202.appointment_system.Models.User;
 
 public interface AppointmentRepo extends JpaRepository<Appointment, Integer> {
+    String BUSY_SCHEDULE = "select new com.cpt202.appointment_system.Models.ScheduleEntry(a.aid, a.pet.pid, a.pet.firebaseKey, a.groomer.gid, a.startTime, a.finishTime, a.status) "
+            + "from Appointment a where a.startTime < :end and a.finishTime > :start "
+            + "and (lower(a.status) in ('confirmed','accepted') or lower(coalesce(a.status,'pending')) = 'pending' and a.startTime > :now) order by a.aid";
+    @Query(BUSY_SCHEDULE)
+    List<com.cpt202.appointment_system.Models.ScheduleEntry> findSchedule(@Param("start") Timestamp start, @Param("end") Timestamp end, @Param("now") Timestamp now);
+
+    @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query(BUSY_SCHEDULE)
+    List<com.cpt202.appointment_system.Models.ScheduleEntry> lockScheduleEntries(@Param("start") Timestamp start, @Param("end") Timestamp end, @Param("now") Timestamp now);
+    @Override
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"user", "pet", "groomer", "serviceType"})
+    List<Appointment> findAll();
+
+    @Override
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"user", "pet", "groomer", "serviceType"})
+    java.util.Optional<Appointment> findById(Integer id);
+    @Query("select a.aid from Appointment a where lower(coalesce(a.status, 'pending')) = 'pending' and a.startTime <= :now order by a.aid")
+    List<Integer> findDueIds(@Param("now") Timestamp now, org.springframework.data.domain.Pageable page);
+
+    @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Appointment a where a.aid in :ids and lower(coalesce(a.status, 'pending')) = 'pending' and a.startTime <= :now order by a.aid")
+    List<Appointment> lockDue(@Param("ids") List<Integer> ids, @Param("now") Timestamp now);
+
+    @Query("select a.firebaseLockKey, a.status, a.startTime from Appointment a where a.firebaseLockKey is not null")
+    List<Object[]> bookingGuards();
     String CURRENT_STATUS = "case when lower(coalesce(a.status, 'pending')) = 'accepted' then 'confirmed' "
             + "when lower(a.status) = 'finished' then 'completed' "
             + "when lower(coalesce(a.status, 'pending')) = 'pending' and a.startTime <= :now then 'expired' "
@@ -32,6 +57,15 @@ public interface AppointmentRepo extends JpaRepository<Appointment, Integer> {
             + "when lower(coalesce(a.status, 'pending')) = 'pending' and a.start_time <= :now then 'expired' "
             + "else lower(coalesce(a.status, 'pending')) end";
     String SQL_PERIOD = " (:fromTime is null or a.start_time >= :fromTime) and (:toTime is null or a.start_time < :toTime) ";
+    @Query("select a from Appointment a where (:owner is null or a.user.uid = :owner) and (:status is null or " + CURRENT_STATUS + " = :status) "
+            + "and (:view = 'all' or (:view = 'upcoming' and a.startTime > :now and (" + CURRENT_STATUS + ") in ('pending','confirmed')) "
+            + "or (:view = 'history' and (a.startTime <= :now or (" + CURRENT_STATUS + ") not in ('pending','confirmed'))) "
+            + "or (:view in ('today','agenda') and a.startTime >= :dayStart and a.startTime < :dayEnd "
+            + "and (:view = 'today' or (" + CURRENT_STATUS + ") in ('pending','confirmed','completed'))))")
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"user", "pet", "groomer", "serviceType"})
+    List<Appointment> findVisibleInWindow(@Param("owner") Integer owner, @Param("status") String status, @Param("now") Timestamp now,
+            @Param("view") String view, @Param("dayStart") Timestamp dayStart, @Param("dayEnd") Timestamp dayEnd,
+            org.springframework.data.domain.Pageable pageable);
     @Query(value = "select cast(a.start_time as date), " + SQL_STATUS + ", count(*), sum(coalesce(floor(a.totalprice),0)) "
             + "from appointment a where " + SQL_PERIOD + "group by cast(a.start_time as date), " + SQL_STATUS
             + " order by cast(a.start_time as date)", nativeQuery = true)
@@ -48,7 +82,9 @@ public interface AppointmentRepo extends JpaRepository<Appointment, Integer> {
 
 
     public List<Appointment> findByUser(User user);
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"user", "pet", "groomer", "serviceType"})
     List<Appointment> findByStartTimeLessThanAndFinishTimeGreaterThan(Timestamp end, Timestamp start);
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"user", "pet", "groomer", "serviceType"})
     List<Appointment> findByStartTimeGreaterThanEqualAndStartTimeLessThan(Timestamp start, Timestamp end);
 
     // Appointment can be searched by username

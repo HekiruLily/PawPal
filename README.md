@@ -44,7 +44,7 @@ cd ../backend
 .\mvnw.cmd verify
 ```
 
-Ngày 15/12/2026, backend có 96 bài kiểm tra đạt, frontend có 55, Rules Emulator có 13 và Auth Emulator có 9 tình huống đạt. Rules đã triển khai lên Firebase thật. Đã kiểm tra các luồng khách hàng/quản lý trên APK debug Pixel 7 với MySQL online và Firebase thật, xem phạm vi và giới hạn trong VERIFICATION.md. Đã nhập và đối chiếu đủ 9 bảng/97 dòng của bản Docker ban đầu, 7 khóa ngoại và toàn bộ index. Chưa thử tải mới/cài toàn bộ trên máy thành viên khác. Hướng dẫn hiện tại dành cho Windows/Android, build iOS cần macOS. Cập nhật cả backend và frontend để dùng tham số sửa lịch mới.
+Ngày 15/12/2026, backend có 108 bài kiểm tra đạt, frontend có 58, Rules Emulator có 13 và Auth Emulator có 9 tình huống đạt. Rules đã triển khai lên Firebase thật. Đã kiểm tra các luồng khách hàng/quản lý trên APK debug Pixel 7 với MySQL online và Firebase thật, xem phạm vi và giới hạn trong VERIFICATION.md. Đã nhập và đối chiếu đủ 9 bảng/97 dòng của bản Docker ban đầu, 7 khóa ngoại và toàn bộ index. Chưa thử tải mới/cài toàn bộ trên máy thành viên khác. Hướng dẫn hiện tại dành cho Windows/Android, build iOS cần macOS. Cập nhật cả backend và frontend để dùng tham số sửa lịch và API availability gộp báo giá/giờ trống. Bản tối ưu bổ sung được kiểm tra qua API cloud và tự động; phạm vi UI trước đó và giới hạn số đo được ghi riêng trong VERIFICATION.md.
 
 Hai bổ sung updatedAt và thành phần gói đã được kiểm tra trên Firebase cloud + MySQL Docker thật ngày 11/12/2026; xem mục 13 trong PawPal-develop/FIREBASE_SETUP.md.
 

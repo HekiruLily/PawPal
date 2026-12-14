@@ -54,7 +54,7 @@ export async function requestText(path: string, options: any = {}) {
   try {
     const response = await fetch(`${BASE_URL}${path}`, {
       ...options,
-      credentials: 'include',
+      credentials: options.credentials ?? 'include',
       signal: controller.signal,
     });
     const text = await response.text();

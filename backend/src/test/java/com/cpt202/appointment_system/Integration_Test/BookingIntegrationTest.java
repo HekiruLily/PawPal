@@ -38,6 +38,7 @@ class BookingIntegrationTest {
     @Autowired PasswordResetRepo resets;
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
+    @Autowired javax.persistence.EntityManagerFactory entityManagerFactory;
     User customer, other, manager;
     Pet pet, otherPet;
     Groomer groomer;
@@ -56,6 +57,100 @@ class BookingIntegrationTest {
         User owner = p.getUser(); Map<String,Object> q = booking.quote(owner, f); f.setExpectedTotal((Long)q.get("totalPrice")); f.setExpectedDuration((Integer)q.get("durationMinutes")); return f;
     }
     private MockHttpSession session(User u) { MockHttpSession s = new MockHttpSession(); s.setAttribute("user", u.getUsername()); s.setAttribute("role", u.getType()); return s; }
+    private Appointment row(String status, Instant start) {
+        Appointment a = new Appointment();
+        a.setUser(customer); a.setPet(pet); a.setPetName(pet.getName()); a.setGroomer(groomer);
+        a.setServiceType(bath); a.setStatus(status); a.setCreateTime(Timestamp.from(Instant.now()));
+        a.setStartTime(Timestamp.from(start)); a.setFinishTime(Timestamp.from(start.plusSeconds(3600)));
+        a.setTotalprice(180000d); a.setDurationMinutes(60);
+        return appointments.saveAndFlush(a);
+    }
+    @Test void timeWindowsFilterBeforePaginationAndNearestBookingUsesAscendingTime() throws Exception {
+        Instant base = LocalDate.now(ApiViews.ZONE).plusDays(2).atTime(8, 0).atZone(ApiViews.ZONE).toInstant();
+        List<Integer> expected = new ArrayList<>();
+        for (int i = 0; i < 45; i++) expected.add(row("confirmed", base.plusSeconds(i * 1800L)).getAid());
+        Integer cancelled = row("cancelled", base.minusSeconds(1800)).getAid();
+        List<Integer> paged = new ArrayList<>();
+        for (int page = 0; page < 3; page++)
+            for (var a : booking.list(customer, false, null, null, page, 20, "upcoming")) paged.add((Integer) a.get("aid"));
+        assertEquals(expected, paged);
+        assertEquals(expected.get(0), booking.list(customer, false, null, null, 0, 1, "upcoming").get(0).get("aid"));
+        assertEquals(cancelled, booking.list(customer, false, null, null, 0, 20, "history").get(0).get("aid"));
+        assertTrue(booking.list(other, false, null, null, 0, 20, "upcoming").isEmpty());
+        assertEquals(20, booking.list(customer, false, null, "bo", 1, 20, "upcoming").size());
+        Instant day = LocalDate.now(ApiViews.ZONE).atStartOfDay(ApiViews.ZONE).toInstant();
+        row("completed", day); row("completed", day.minusMillis(1)); row("completed", day.plusSeconds(86400));
+        row("cancelled", day.plusSeconds(1));
+        assertEquals(2, booking.list(manager, true, null, null, 0, 20, "today").size());
+        assertEquals(1, booking.list(manager, true, null, null, 0, 20, "agenda").size());
+        mvc.perform(get("/Appointment/api/appointments?view=upcoming&page=1&size=20").session(session(customer)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(20));
+        assertThrows(ApiException.class, () -> booking.list(customer, false, null, null, 0, 20, "invalid"));
+    }
+    @Test void expiryProcessesBoundedBatchesAndDoesNotDuplicateNotificationsAcrossBackends() throws Exception {
+        Instant past = Instant.now().minusSeconds(3600);
+        for (int i = 0; i < 105; i++) row("pending", past);
+        Appointment confirmed = row("confirmed", past);
+        Appointment future = row("pending", Instant.now().plusSeconds(3600));
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var first = pool.submit(() -> expiry.expire());
+            var second = pool.submit(() -> expiry.expire());
+            first.get(20, TimeUnit.SECONDS); second.get(20, TimeUnit.SECONDS);
+        } finally { pool.shutdownNow(); }
+        expiry.expire();
+        assertEquals(105, notifications.count());
+        assertEquals("confirmed", appointments.findByAid(confirmed.getAid()).getStatus());
+        assertEquals("pending", appointments.findByAid(future.getAid()).getStatus());
+        var stats = entityManagerFactory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true); stats.clear();
+        try { expiry.expire(); assertEquals(1L, stats.getPrepareStatementCount()); }
+        finally { stats.setStatisticsEnabled(false); }
+    }
+    @Test void scheduleProjectionExcludesTerminalRowsAndKeepsStaffAndPetConflicts() {
+        Instant start = LocalDate.now(ApiViews.ZONE).plusDays(2).atTime(10,0).atZone(ApiViews.ZONE).toInstant();
+        Appointment live = row("accepted", start);
+        row("cancelled", start); row("rejected", start); row("completed", start);
+        row("pending", Instant.now().minusSeconds(1800));
+        var schedule = appointments.findSchedule(Timestamp.from(start.minusSeconds(1)), Timestamp.from(start.plusSeconds(7200)), Timestamp.from(Instant.now()));
+        assertEquals(1, schedule.size());
+        assertEquals(live.getAid(), schedule.get(0).aid());
+        assertEquals(pet.getPid(), schedule.get(0).petId());
+        BookingForm f = form(pet, bath);
+        var combined = booking.availability(customer, f.getStartTime().toLocalDate(), f);
+        assertEquals(booking.quote(customer, f), combined.get("quote"));
+        assertEquals(booking.slots(customer, f.getStartTime().toLocalDate(), f), combined.get("slots"));
+        assertThrows(ApiException.class, () -> booking.create(customer, f));
+    }
+    @Test void selectingStaffDoesNotRefreshEveryOtherStaffRecord() {
+        for (int i = 0; i < 20; i++) {
+            Groomer extra = new Groomer(); extra.setName("Other " + i); extra.setGender("Nữ"); extra.setRank(1);
+            groomers.saveAndFlush(extra);
+        }
+        BookingForm f = form(pet, bath);
+        var stats = entityManagerFactory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true); stats.clear();
+        try {
+            var created = booking.create(customer, f);
+            assertEquals(groomer.getGid(), created.get("groomerId"));
+            assertTrue(stats.getPrepareStatementCount() < 18, "Explicit staff selection should not refresh 20 unrelated rows");
+        } finally { stats.setStatisticsEnabled(false); }
+    }
+    @Test void fullCsvDoesNotRunOneAssociationQueryPerAppointment() {
+        Instant start = Instant.now().plusSeconds(86400);
+        for (int i = 0; i < 45; i++) {
+            Appointment a = row("confirmed", start.plusSeconds(3600L * i));
+            Pet distinct = pet(customer, "QA " + i);
+            a.setPet(distinct); a.setPetName(distinct.getName()); appointments.saveAndFlush(a);
+        }
+        var stats = entityManagerFactory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true); stats.clear();
+        try {
+            String csv = reports.csv("all", null, null);
+            assertEquals(46, csv.split("\r\n").length);
+            assertTrue(stats.getPrepareStatementCount() <= 4, "CSV should fetch associations in joins/batches");
+        } finally { stats.setStatisticsEnabled(false); }
+    }
     @Test void paginationKeepsOwnerStatusSearchAndStableOrdering() throws Exception {
         Map<String,Object> first = booking.create(customer, form(pet, bath));
         BookingForm later = form(pet, nails); later.setStartTime(later.getStartTime().plusHours(2));

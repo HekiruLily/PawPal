@@ -36,7 +36,7 @@ export function HomeScreen({ navigation }: { navigation: any }) {
   const { user } = useAuth();
   const profile = useProfile();
   const services = useServices();
-  const appointments = useAppointments();
+  const appointments = useAppointments(false, { view: 'upcoming', size: 1 });
   const team = useApiData(groomerApi.listPublic);
   const name = (profile.profile?.name || user?.name || 'bạn')
     .trim()

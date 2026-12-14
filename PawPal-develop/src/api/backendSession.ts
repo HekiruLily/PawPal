@@ -1,4 +1,4 @@
-import { request } from './httpClient';
+import { request, requestText } from './httpClient';
 import { backendIdentity } from '../services/backendAuthService';
 
 // Each request carries the current Firebase identity. Backend checks the token
@@ -20,4 +20,14 @@ export async function backendRequest(
 
 export function jsonBody(method: string, body: unknown) {
   return { method, body: JSON.stringify(body) };
+}
+
+export async function backendRequestText(path: string) {
+  const identity = await backendIdentity();
+  const result = await requestText(path, {
+    credentials: 'omit',
+    headers: { Authorization: `Bearer ${identity.token}` },
+  });
+  identity.assertCurrent();
+  return result;
 }

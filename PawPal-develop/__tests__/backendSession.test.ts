@@ -1,7 +1,8 @@
-import { backendRequest } from '../src/api/backendSession';
-import { request } from '../src/api/httpClient';
+import { backendRequest, backendRequestText } from '../src/api/backendSession';
+import { request, requestText } from '../src/api/httpClient';
 jest.mock('../src/api/httpClient', () => ({
   request: jest.fn(),
+  requestText: jest.fn(),
 }));
 jest.mock('../src/services/firebaseService', () => ({
   getFirebase: () => mockClients,
@@ -16,6 +17,26 @@ beforeEach(() => {
   jest.resetAllMocks();
   mockToken.mockResolvedValue('firebase-id-token');
   mockClients.auth.currentUser = { uid: 'alice', getIdToken: mockToken };
+});
+test('CSV uses the current token, omits legacy cookies and discards data after an account switch', async () => {
+  (requestText as jest.Mock).mockResolvedValue('full csv');
+  await expect(
+    backendRequestText('/maintain/api/reports.csv?period=all'),
+  ).resolves.toBe('full csv');
+  expect(requestText).toHaveBeenCalledWith(
+    '/maintain/api/reports.csv?period=all',
+    {
+      credentials: 'omit',
+      headers: { Authorization: 'Bearer firebase-id-token' },
+    },
+  );
+  (requestText as jest.Mock).mockImplementation(async () => {
+    mockClients.auth.currentUser = null;
+    return 'old account csv';
+  });
+  await expect(backendRequestText('/maintain/api/reports.csv')).rejects.toThrow(
+    'đã thay đổi',
+  );
 });
 test('uses Firebase token and omits legacy cookies, overriding caller authorization', async () => {
   (request as jest.Mock).mockResolvedValue(['own appointment']);
