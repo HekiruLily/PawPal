@@ -171,3 +171,16 @@ Kiểm chứng chức năng và bảo mật bản cuối
 Giới hạn còn lại là mẫu nhỏ, ít danh tính, đường truyền tới MySQL/Firebase biến động và khóa lịch chung còn tuần tự hóa thao tác ghi. Mức tối đa 17.07 giây trước đây và 8.12 giây sau là hai lượt đo ngắn cùng kịch bản, không phải cam kết độ trễ mọi request hoặc chứng nhận tải production. Chưa chạy lại giao diện Android trong lượt bổ sung này; thay đổi frontend được kiểm tra bằng Jest/TypeScript và API cloud. Cloudinary vẫn chưa cấu hình. Không tăng timeout, đổi schema hoặc giảm kiểm tra quyền để tạo kết quả đo.
 
 Bằng chứng cục bộ: slots-paired-performance.json, slots-live-result.json, slots-auth-result.json, slots-sql-final.json, slots-maven-final.log, slots-emulator.log và slots-auth-emulator-result.json trong _pawpal_audit_tmp/. Không đưa token, mật khẩu, khóa Admin hoặc công cụ QA vào Git.
+
+
+## Kiểm tra Android sau tối ưu giờ trống — 15/12/2026
+
+Đã khởi động Pixel_7 với RAM cấu hình 1536 MB và 2 CPU, chạy APK debug hiện có với JavaScript mới từ Metro, Spring profile online, MySQL online qua TLS và Firebase Auth/Realtime Database cloud thật. Không dùng dữ liệu mock hoặc Emulator Firebase trong lượt giao diện này.
+
+13 checkpoint UI đạt. Tài khoản khách QA đăng nhập, tạo hồ sơ thú cưng riêng; gói chăm sóc trọn gói tải giá 420000 đồng/150 phút. Đổi 17/12 sang 18/12 rồi về 17/12 làm mới giờ trống và bỏ lựa chọn cũ. Đặt lịch lúc 08:00 ngày 17/12/2026 thành công; mở lại chi tiết và sửa sang 09:00. Form sửa vẫn trả giờ cũ 08:00 và giờ 09:00 chồng khoảng cũ nhờ editingAid/version. Sau lưu, danh sách hiển thị 09:00 và ẩn nút sửa khi editCount đã bằng 1. Hủy qua hộp thoại Android thành công, lịch rời Sắp tới và xuất hiện trong Lịch sử. Mở form đặt mới thấy 09:00 được giải phóng trở lại.
+
+Đọc MySQL/Firebase độc lập ở ba mốc tạo/sửa/hủy xác nhận cùng lịch aid 32, mã PP-60DDD725289B, từ pending lúc 08:00/version 0/editCount 0 sang pending 09:00/version 2/editCount 1 rồi cancelled/version 3/editCount 1. Giá 420000 và thời lượng 150 phút giữ nguyên. Firebase có guard khi lịch mở và không còn guard sau hủy. Đã xóa thú cưng QA qua UI/Rules, đọc cloud xác nhận thú cưng và guard đều không tồn tại. Lịch và thông báo SQL đã hủy giữ làm lịch sử, không tạo doanh thu hoàn thành. Không cấp quyền manager hoặc sửa lịch của tài khoản khác.
+
+Lần mở đầu sau cold boot báo không tải được JavaScript, Reload còn màn trắng. Đã nối cổng backend/Metro và mở lại tiến trình app khi Metro sẵn sàng; đăng nhập và toàn bộ các bước trên sau đó đạt. Đây là khôi phục môi trường chạy debug, không thay mã ứng dụng trong lượt kiểm tra. Không phát hiện lỗi nghiệp vụ hoặc HTTP timeout trong các thao tác đã quan sát. Các thời gian ObservedSeconds trong công cụ QA bao gồm dump/poll UI, không phải số đo HTTP hoặc tốc độ render.
+
+Để lại app ở Lịch sử, hiển thị lịch QA đã hủy; máy ảo, backend chính và Metro tiếp tục chạy. Bằng chứng cục bộ trong _pawpal_audit_tmp/slots-android-ui-result.json, slots-android-cloud-result.json và slots-android-ui-*.png. Không đưa công cụ QA, thông tin đăng nhập hoặc khóa lên Git. Lượt này kiểm tra các luồng khách hàng giờ trống/đặt/sửa/hủy, không phải kiểm tra lại mọi màn quản lý hoặc benchmark tải.
