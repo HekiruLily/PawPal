@@ -58,7 +58,7 @@ export function usePets(ownerId: string) {
     setActionError('');
     try {
       await operation();
-      return true;
+      return live.current;
     } catch (reason) {
       if (live.current) {
         setActionError(errorMessage(reason));
@@ -79,8 +79,8 @@ export function usePets(ownerId: string) {
     actionError,
     retry: () => setAttempt(value => value + 1),
     clearActionError: () => setActionError(''),
-    save: (draft: api.PetDraft, id?: string) =>
-      mutate(() => api.savePet(draft, id)),
-    remove: (id: string) => mutate(() => api.deletePet(id)),
+    save: (draft: api.PetDraft, original?: api.Pet) =>
+      mutate(() => api.savePet(draft, original)),
+    remove: (original: api.Pet) => mutate(() => api.deletePet(original)),
   };
 }

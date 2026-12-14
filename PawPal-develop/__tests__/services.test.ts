@@ -2,7 +2,6 @@ import {
   get,
   onValue,
   ref,
-  remove,
   runTransaction,
   set,
 } from 'firebase/database';
@@ -23,7 +22,6 @@ jest.mock('firebase/database', () => ({
   ref: jest.fn((_db, path) => ({ key: 'p1', path })),
   push: jest.fn(value => ({ ...value, key: 'p1' })),
   set: jest.fn(),
-  remove: jest.fn(),
   runTransaction: jest.fn(),
 }));
 const pet = {
@@ -47,18 +45,16 @@ const service = {
 };
 beforeEach(() => jest.clearAllMocks());
 test('scopes pet CRUD to the authenticated user, ignoring injected owner and id', async () => {
-  await savePet({ ...pet, ownerId: 'bob', id: 'forged' } as typeof pet, 'p1');
-  expect(ref).toHaveBeenCalledWith({}, 'pets/alice/p1');
+  const saved = await savePet({ ...pet, ownerId: 'bob', id: 'forged' } as typeof pet);
+  expect(ref).toHaveBeenCalledWith({}, 'pets/alice');
   expect(set).toHaveBeenCalledWith(expect.anything(), {
     ...pet,
     name: 'Bơ',
     age: 2,
     ownerId: 'alice',
   });
-  await deletePet('p1');
-  expect(remove).toHaveBeenCalledWith(
-    expect.objectContaining({ path: 'pets/alice/p1' }),
-  );
+  await expect(deletePet({ ...saved, ownerId: 'bob' })).rejects.toThrow('tài khoản');
+  expect(runTransaction).not.toHaveBeenCalled();
 });
 test('returns the Firebase unsubscribe function to callers', () => {
   const unsubscribe = jest.fn();
@@ -131,7 +127,7 @@ describe('unsigned image upload', () => {
     globalThis.fetch = jest.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
-        secure_url: 'https://res.cloudinary.com/test/image/upload/p.jpg',
+        secure_url: 'https://res.cloudinary.com/test-cloud/image/upload/p.jpg',
       }),
     });
   });
@@ -159,6 +155,13 @@ describe('unsigned image upload', () => {
       'https://api.cloudinary.com/v1_1/test-cloud/image/upload',
       expect.objectContaining({ method: 'POST' }),
     );
+  });
+  test('rejects an image from a different cloud account', async () => {
+    (globalThis.fetch as jest.Mock).mockResolvedValue({
+      ok: true,
+      json: async () => ({ secure_url: 'https://res.cloudinary.com/other/image/upload/p.jpg' }),
+    });
+    await expect(uploadImage({ uri: 'file:///p.jpg', name: 'p.jpg', type: 'image/jpeg', size: 100 })).rejects.toThrow('Không thể tải ảnh');
   });
   test('rejects oversized files before a network call', async () => {
     await expect(

@@ -14,7 +14,7 @@ export type Appointment = {
   updatedAt?: string;
   status: AppointmentStatus;
   startTime: string;
-  endTime?: string;
+  finishTime?: string | null;
   durationMinutes: number;
   totalPrice: number;
   discount?: number;
@@ -32,6 +32,7 @@ export type Appointment = {
   phoneNumber?: string;
   editCount?: number;
   items?: {
+    veterinary?: boolean;
     serviceId: number;
     firebaseServiceId?: string;
     serviceName: string;
@@ -73,10 +74,12 @@ export const appointmentApi = {
     firebasePetId: string,
     firebaseServiceIds: string[],
     groomerId?: number,
+    editingAid?: number,
+    version?: number,
   ) =>
     backendRequest(
       `/Appointment/api/slots?date=${encodeURIComponent(date)}`,
-      jsonBody('POST', { firebasePetId, firebaseServiceIds, groomerId }),
+      jsonBody('POST', { firebasePetId, firebaseServiceIds, groomerId, editingAid, version }),
     ) as Promise<Slot[]>,
   create: (draft: BookingDraft) =>
     backendRequest(

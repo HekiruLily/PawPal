@@ -35,6 +35,11 @@ public class FirebaseBookingService {
     public <T> T reserved(User user, BookingForm form, java.util.function.Function<String, T> work) {
         String path = reserve(user, form);
         try { return work.apply(path); }
+        catch (org.springframework.transaction.TransactionException | org.springframework.dao.DataAccessException uncertain) {
+            // The database may have committed before the connection failed.
+            // Keep the guard until reconciliation can check the durable state.
+            throw uncertain;
+        }
         catch (RuntimeException | Error e) { if (path != null) removeSafely(path); throw e; }
     }
     public void releaseAfterCommit(String path) {
@@ -44,6 +49,8 @@ public class FirebaseBookingService {
         });
     }
     private void removeSafely(String path) {
+        if (!path.matches("petBookings/[A-Za-z0-9_-]{1,128}/[A-Za-z0-9_-]{1,128}/[A-Za-z0-9_-]+")
+                || !ownsReservation(path.substring(path.lastIndexOf('/') + 1))) return;
         try { firebase.remove(path); }
         catch (RuntimeException e) { log.warn("Firebase booking guard cleanup deferred; scheduled reconciliation will retry."); }
     }

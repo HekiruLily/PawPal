@@ -79,7 +79,7 @@
       ".read": "auth != null",
       "$serviceId": {
         ".write": "auth != null && root.child('roles').child(auth.uid).val() === 'manager' && newData.exists()",
-        ".validate": "newData.hasChildren(['name', 'category', 'description', 'price', 'duration', 'active', 'imageURL', 'revision'])",
+        ".validate": "newData.hasChildren(['name', 'category', 'description', 'price', 'duration', 'active', 'imageURL', 'revision']) && (!newData.child('discountPercent').exists() || newData.child('discountPercent').val() === 0 || (newData.hasChildren(['promotionStart', 'promotionEnd']) && newData.child('promotionStart').val() <= newData.child('promotionEnd').val()))",
         "name": {
           ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 60"
         },

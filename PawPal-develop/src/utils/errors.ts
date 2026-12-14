@@ -1,4 +1,20 @@
+export function isNetworkFailure(error: unknown) {
+  const reason = error as { name?: string; message?: string };
+  return reason?.name === 'AbortError' || reason?.message === 'Network request failed';
+}
+
+export function isPermissionDenied(error: unknown) {
+  const value = error as { code?: string; message?: string };
+  return [value?.code, value?.message].some(
+    text => typeof text === 'string' && /^permission[-_]denied\b/i.test(text),
+  );
+}
+
 export function errorMessage(error: unknown): string {
+  if (isNetworkFailure(error))
+    return 'Kết nối bị gián đoạn. Kiểm tra mạng và tải lại dữ liệu.';
+  if (isPermissionDenied(error))
+    return 'Bạn không có quyền thao tác hoặc dữ liệu đang được sử dụng trong lịch hẹn.';
   const value = error as { code?: string; message?: string };
   switch (value?.code) {
     case 'auth/invalid-email':
@@ -15,9 +31,6 @@ export function errorMessage(error: unknown): string {
       return 'Bạn đã thử quá nhiều lần. Vui lòng thử lại sau.';
     case 'auth/network-request-failed':
       return 'Không thể kết nối. Kiểm tra mạng rồi thử lại.';
-    case 'PERMISSION_DENIED':
-    case 'permission-denied':
-      return 'Bạn không có quyền thao tác hoặc dữ liệu đang được sử dụng trong lịch hẹn.';
     default:
       return value?.message || 'Có lỗi xảy ra. Vui lòng thử lại.';
   }

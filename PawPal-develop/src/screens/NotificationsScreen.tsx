@@ -8,6 +8,7 @@ import { DataState } from '../components/DataState';
 import { EmptyState } from '../components/EmptyState';
 import { AppointmentDetails } from '../components/AppointmentDetails';
 import { ui } from '../theme';
+import { statusLabels } from '../utils/appointments';
 export function NotificationsScreen({ navigation }: { navigation: any }) {
   const data = useNotifications();
   return (
@@ -58,7 +59,11 @@ export function NotificationsScreen({ navigation }: { navigation: any }) {
               </Text>
               {!item.readAt ? <Text style={ui.error}>Mới</Text> : null}
             </View>
-            <Text style={ui.body}>{item.message}</Text>
+            <Text style={ui.body}>
+              {item.status && statusLabels[item.status] && item.message.endsWith(': ' + item.status)
+                ? item.message.slice(0, -item.status.length) + statusLabels[item.status]
+                : item.message}
+            </Text>
           </Pressable>
         )}
       />

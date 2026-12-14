@@ -19,6 +19,8 @@ public class FirebaseBridgeService {
     private final PetRepo pets;
     private final ServiceTypeRepo services;
     private final org.springframework.transaction.support.TransactionTemplate transactions;
+    // Bound memory while serializing concurrent first requests from the same mobile account.
+    private final Object[] accountLocks = java.util.stream.Stream.generate(Object::new).limit(64).toArray(Object[]::new);
     public FirebaseBridgeService(FirebaseService firebase, UserRepo users, PetRepo pets, ServiceTypeRepo services, org.springframework.transaction.PlatformTransactionManager transactionManager) {
         this.firebase = firebase; this.users = users; this.pets = pets; this.services = services;
         this.transactions = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
@@ -29,7 +31,9 @@ public class FirebaseBridgeService {
         Map<String, JsonNode> account = firebase.readMany(List.of("roles/" + uid, "users/" + uid));
         boolean manager = "manager".equals(account.get("roles/" + uid).asText());
         JsonNode profile = account.get("users/" + uid);
-        return transactions.execute(status -> syncAccount(identity, uid, manager, profile));
+        synchronized (accountLocks[Math.floorMod(uid.hashCode(), accountLocks.length)]) {
+            return transactions.execute(status -> syncAccount(identity, uid, manager, profile));
+        }
     }
     private User syncAccount(FirebaseService.Identity identity, String uid, boolean manager, JsonNode profile) {
         User user = users.findByFirebaseUid(uid).orElse(null);
@@ -105,6 +109,9 @@ public class FirebaseBridgeService {
         try {
             service.setPromotionStart(data.has("promotionStart") ? LocalDate.parse(data.get("promotionStart").asText()) : null);
             service.setPromotionEnd(data.has("promotionEnd") ? LocalDate.parse(data.get("promotionEnd").asText()) : null);
+            if (service.getDiscountPercent() > 0)
+                require(service.getPromotionStart() != null && service.getPromotionEnd() != null
+                        && !service.getPromotionEnd().isBefore(service.getPromotionStart()), "Khoảng ngày ưu đãi không hợp lệ.");
         } catch (java.time.format.DateTimeParseException e) { throw new ApiException(400, "Ngày ưu đãi không hợp lệ."); }
     }
     /** Quote preview has no SQL writes and no schedule locks; create/edit re-read Firebase. */

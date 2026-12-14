@@ -18,6 +18,7 @@ import { useProfile } from '../hooks/useProfile';
 import { useImageUpload } from '../hooks/useImageUpload';
 import { groomerApi } from '../api/groomerApi';
 import {
+  selectionConflict,
   dateLabel,
   storeDate,
   timeLabel,
@@ -80,12 +81,31 @@ export function BookingScreen({
   }, [route.params, edit]);
   const selected = services.allItems.filter(item => ids.includes(item.id));
   const pet = pets.items.find(item => item.id === petId);
+  const missing =
+    !services.loading && !services.error && selected.length !== ids.length;
+  const conflict = selectionConflict(selected);
+  const eligible = (staff.data || []).filter(
+    person =>
+      person.acceptingAppointments !== false &&
+      (!selected.length ||
+        !!person.veterinary === (selected[0].category === 'Sức khỏe')),
+  );
+  const invalidStaff =
+    !!groomerId &&
+    !!staff.data &&
+    !eligible.some(person => person.gid === groomerId);
   const booking = useBooking(
     pet?.id || '',
     selected,
     date,
     groomerId,
-    step >= 2,
+    step >= 2 &&
+      !services.error &&
+      !missing &&
+      !conflict &&
+      !invalidStaff &&
+      validBookingDate(date),
+    edit,
   );
   const duration =
     booking.quote?.durationMinutes ??
@@ -102,23 +122,21 @@ export function BookingScreen({
       ? ids.filter(value => value !== id)
       : [...ids, id];
     const items = services.allItems.filter(item => next.includes(item.id));
-    if (
-      items.some(item => item.category === 'Sức khỏe') &&
-      items.some(item => item.category !== 'Sức khỏe')
-    ) {
-      setSelectionError(
-        'Khám sức khỏe cần đặt riêng với các dịch vụ chăm sóc.',
-      );
+    const problem = selectionConflict(items);
+    if (problem && !ids.includes(id)) {
+      setSelectionError(problem);
       return;
     }
     setIds(next);
   }
   const dateValid = validBookingDate(date);
   const canNext =
-    step === 0
+    step > 0 && (services.error || services.loading || missing || conflict)
+      ? false
+      : step === 0
       ? !!pet
       : step === 1
-      ? selected.length > 0
+      ? selected.length > 0 && !missing && !conflict
       : step === 2
       ? !!booking.slot && !!booking.quote && dateValid
       : !!booking.slot && !!profile.profile?.phoneNumber;
@@ -218,6 +236,13 @@ export function BookingScreen({
               error={services.error}
               onRetry={services.retry}
             />
+            {missing ? (
+              <ActionButton
+                title="Dịch vụ không còn khả dụng · Bỏ mục đã ngưng"
+                onPress={() => setIds(selected.map(item => item.id))}
+              />
+            ) : null}
+            {conflict ? <Text style={ui.error}>{conflict}</Text> : null}
             {services.allItems.map(item => (
               <Pressable
                 key={item.id}
@@ -259,6 +284,24 @@ export function BookingScreen({
         {step === 2 ? (
           <>
             <Text style={ui.meta}>Giờ cửa hàng: 08:00–18:00 · Việt Nam</Text>
+            {services.error ? (
+              <DataState
+                loading={services.loading}
+                error={services.error}
+                onRetry={services.retry}
+              />
+            ) : null}
+            {invalidStaff ? (
+              <Text style={ui.error}>
+                Chọn lại nhân viên phù hợp với dịch vụ.
+              </Text>
+            ) : null}
+            {missing || conflict ? (
+              <ActionButton
+                title="Dịch vụ đã thay đổi · Chọn lại"
+                onPress={() => setStep(1)}
+              />
+            ) : null}
             <FormField
               label="Nhân viên"
               value={
@@ -269,9 +312,7 @@ export function BookingScreen({
               }
               options={[
                 'Bất kỳ nhân viên phù hợp',
-                ...(staff.data || []).map(
-                  item => `${item.name} · #${item.gid}`,
-                ),
+                ...eligible.map(item => `${item.name} · #${item.gid}`),
               ]}
               onChangeText={value =>
                 setGroomerId(
@@ -359,6 +400,10 @@ export function BookingScreen({
                 ))}
             </View>
             {dateValid &&
+            !invalidStaff &&
+            !missing &&
+            !conflict &&
+            !services.error &&
             !booking.loading &&
             !booking.error &&
             !booking.slots.length ? (

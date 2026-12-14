@@ -37,7 +37,9 @@ export async function uploadImage(
   if (
     !response.ok ||
     typeof body.secure_url !== 'string' ||
-    !body.secure_url.startsWith('https://res.cloudinary.com/')
+    !body.secure_url.startsWith(
+      `https://res.cloudinary.com/${cloudinaryConfig.cloudName}/image/upload/`,
+    )
   ) {
     throw new Error('Không thể tải ảnh lên. Vui lòng thử lại.');
   }

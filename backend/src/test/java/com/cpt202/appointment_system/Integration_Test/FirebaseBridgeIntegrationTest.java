@@ -156,6 +156,22 @@ class FirebaseBridgeIntegrationTest {
         mvc.perform(post("/Appointment/api/quote").header("Authorization", "Bearer valid")
                 .contentType(MediaType.APPLICATION_JSON).content(single)).andExpect(status().isBadRequest());
     }
+    @Test void parallelFirstLoginLinksOnlyOneSqlAccount() throws Exception {
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(3);
+        var start = new java.util.concurrent.CyclicBarrier(3);
+        try {
+            java.util.concurrent.Callable<Integer> request = () -> {
+                start.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                return bridge.authenticate("valid").getUid();
+            };
+            var first = pool.submit(request);
+            var second = pool.submit(request);
+            var third = pool.submit(request);
+            assertEquals(first.get(), second.get());
+            assertEquals(first.get(), third.get());
+            assertEquals(1L, users.count());
+        } finally { pool.shutdownNow(); }
+    }
     @Test void managerRoleIsReadFromTrustedFirebaseEveryRequestAndBadTokenCannotBorrowCookie() throws Exception {
         manager = true;
         mvc.perform(get("/maintain/api/groomers").header("Authorization", "Bearer valid")).andExpect(status().isOk());
@@ -199,6 +215,28 @@ class FirebaseBridgeIntegrationTest {
         User linked = users.findByFirebaseUid("alice").orElseThrow();
         MockHttpSession cookie = new MockHttpSession(); cookie.setAttribute("user", linked.getUsername());
         mvc.perform(get("/appointment-system/api/auth/me").session(cookie)).andExpect(status().isUnauthorized());
+    }
+    @Test void onlineProfileRequiresVerifiedTlsAndDedicatedScope() {
+        var env = new org.springframework.mock.env.MockEnvironment()
+                .withProperty("spring.datasource.url", "jdbc:mysql://example.test/demo?forceConnectionTimeZoneToSession=true")
+                .withProperty("spring.jpa.hibernate.ddl-auto", "validate")
+                .withProperty("pawpal.firebase.booking-scope", "team");
+        var check = com.cpt202.appointment_system.AppointmentSystemApplication.onlineDatabaseCheck(env);
+        assertThrows(IllegalStateException.class, () -> check.postProcessBeanFactory(null));
+        env.setProperty("spring.datasource.url", env.getProperty("spring.datasource.url") + "&sslMode=VERIFY_IDENTITY");
+        check.postProcessBeanFactory(null);
+        env.setProperty("pawpal.firebase.booking-scope", "legacy");
+        assertThrows(IllegalStateException.class, () -> check.postProcessBeanFactory(null));
+    }
+    @Test void uncertainCommitKeepsReservationUntilReconciled() {
+        User user = new User(); user.setFirebaseUid("alice");
+        BookingForm form = new BookingForm(); form.setFirebasePetId("-pet");
+        assertThrows(org.springframework.transaction.TransactionSystemException.class, () ->
+            guards.reserved(user, form, path -> {
+                throw new org.springframework.transaction.TransactionSystemException("commit outcome unknown");
+            }));
+        verify(firebase).write(startsWith("petBookings/alice/-pet/spring_"), any());
+        verify(firebase, never()).remove(anyString());
     }
     @Test void reconciliationRemovesOnlyOldAbandonedGuardsAndRetainsOpenOrFreshReservations() throws Exception {
         send("/Appointment/api/appointments");

@@ -28,6 +28,7 @@ export function observeAuth(
       if (disposed) {
         return;
       }
+      if (stopRole && user) next(null);
       stopRole?.();
       stopRole = undefined;
       if (!user) {
@@ -47,7 +48,7 @@ export function observeAuth(
           }
         },
         error => {
-          if (!disposed) {
+          if (!disposed && auth.currentUser?.uid === user.uid) {
             fail(error);
           }
         },

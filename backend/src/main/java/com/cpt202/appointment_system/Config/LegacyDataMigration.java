@@ -12,6 +12,7 @@ import com.cpt202.appointment_system.Repositories.AppointmentRepo;
 
 /** Idempotent, additive backfill. Never recalculates booked prices from today's price list. */
 @Component
+@org.springframework.context.annotation.Profile("!online")
 public class LegacyDataMigration implements ApplicationRunner {
     private final JdbcTemplate jdbc;
     private final AppointmentRepo appointments;

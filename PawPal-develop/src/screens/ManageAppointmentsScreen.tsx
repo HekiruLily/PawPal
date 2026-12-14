@@ -124,9 +124,10 @@ export function ManageAppointmentsScreen({ route }: { route: any }) {
         renderItem={({ item }) => {
           const status = effectiveStatus(item);
           const future = Date.parse(item.startTime) > Date.now();
-          const finished =
-            Date.parse(item.startTime) + item.durationMinutes * 60000 <=
-            Date.now();
+          const finish = item.finishTime
+            ? Date.parse(item.finishTime)
+            : Date.parse(item.startTime) + item.durationMinutes * 60000;
+          const finished = finish <= Date.now();
           return (
             <View style={ui.stack}>
               <AppointmentCard
@@ -205,7 +206,12 @@ export function ManageAppointmentsScreen({ route }: { route: any }) {
           onRetry={staff.reload}
         />
         {(staff.data || [])
-          .filter(item => item.acceptingAppointments !== false)
+          .filter(
+            item =>
+              item.acceptingAppointments !== false &&
+              (assigning?.items?.[0]?.veterinary == null ||
+                !!item.veterinary === assigning.items[0].veterinary),
+          )
           .map(item => (
             <ActionButton
               key={item.gid}

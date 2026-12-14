@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   StyleSheet,
   Text,
@@ -25,7 +26,32 @@ export function ManageServicesScreen() {
   const [editor, setEditor] = useState<{ service?: ServiceItem } | null>(null);
   const [activeId, setActiveId] = useState('');
   const [pendingAction, setPendingAction] = useState<'save' | 'toggle'>('save');
+  function confirmPause(service: ServiceItem, proceed: () => void) {
+    const affected = data.allItems.filter(
+      item => item.active && item.packageItems?.[service.id],
+    );
+    if (!service.active || !affected.length) return false;
+    Alert.alert(
+      'Tạm ngưng dịch vụ?',
+      'Các gói sau sẽ ngừng nhận lịch: ' +
+        affected.map(item => item.name).join(', '),
+      [
+        { text: 'Quay lại', style: 'cancel' },
+        { text: 'Tạm ngưng', onPress: proceed },
+      ],
+    );
+    return true;
+  }
   async function save(draft: ServiceDraft) {
+    if (
+      editor?.service &&
+      !draft.active &&
+      confirmPause(editor.service, () => applySave(draft))
+    )
+      return;
+    await applySave(draft);
+  }
+  async function applySave(draft: ServiceDraft) {
     if (await data.save(draft, editor?.service)) {
       setEditor(null);
       showSuccess('Đã lưu dịch vụ.');
@@ -39,6 +65,10 @@ export function ManageServicesScreen() {
   async function toggle(service: ServiceItem) {
     setActiveId(service.id);
     setPendingAction('toggle');
+    if (confirmPause(service, () => applyToggle(service))) return;
+    await applyToggle(service);
+  }
+  async function applyToggle(service: ServiceItem) {
     if (await data.toggle(service, !service.active)) {
       showSuccess(
         `${service.name} ${service.active ? 'đã tạm ngưng' : 'đã mở lại'}`,

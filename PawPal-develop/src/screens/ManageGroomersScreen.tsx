@@ -15,7 +15,7 @@ import { FormField } from '../components/FormField';
 import { PhotoPicker } from '../components/PhotoPicker';
 import { colors, ui } from '../theme';
 import { fonts } from '../theme/typography';
-import { errorMessage } from '../utils/errors';
+import { errorMessage, isNetworkFailure } from '../utils/errors';
 import { searchText } from '../utils/validators';
 
 export function ManageGroomersScreen() {
@@ -45,7 +45,17 @@ export function ManageGroomersScreen() {
       if (close) setForm(null);
       showSuccess('Đã cập nhật nhân viên.');
     } catch (reason) {
-      if (live.current) setError(errorMessage(reason));
+      if (!live.current) return;
+      if (isNetworkFailure(reason)) {
+        if (close && form?.name) {
+          setQuery(form.name.trim());
+          setForm(null);
+        }
+        setError('Chưa rõ kết quả lưu. Kiểm tra danh sách nhân viên trước khi gửi lại.');
+        await data.reload();
+      } else {
+        setError(errorMessage(reason));
+      }
     } finally {
       running.current = false;
       if (live.current) setBusy(false);

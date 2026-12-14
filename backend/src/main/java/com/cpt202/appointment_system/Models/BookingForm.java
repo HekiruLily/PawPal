@@ -16,5 +16,6 @@ public class BookingForm {
     private Long expectedTotal;
     private Long expectedDiscount;
     private Integer expectedDuration;
+    private Integer editingAid;
     private Long version;
 }

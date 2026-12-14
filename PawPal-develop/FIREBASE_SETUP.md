@@ -306,3 +306,10 @@ Backend đã chuyển dữ liệu MySQL Docker sang Enzonic; Spring vẫn chạy
 Thành viên nhận riêng `backend/.env.mysql-online` từ chủ database, dùng cùng booking scope, rồi chạy backend với profile `online`. Khóa Firebase Admin và đường dẫn tới khóa vẫn cấu hình riêng trên mỗi máy. Launcher gốc hỗ trợ `-Database online` mặc định, không yêu cầu Docker. Xem `backend/docs/SETUP.md` về cấu hình và đổi database; không đưa file mật khẩu/khóa vào app hoặc Git.
 
 Đã nhập/đối chiếu 9 bảng gốc, kiểm tra API trên MySQL online + Firebase thật khi Docker Desktop tắt, 91 backend test đạt. Có kiểm tra quyền, báo cáo/CSV, thời gian lịch, đặt/sửa/xác nhận/hủy, tranh slot và CRUD nhân viên. Độ trễ cloud khác Docker; giữ giới hạn request frontend hiện tại và giới hạn chờ khóa ở backend. Chi tiết/giới hạn tại `backend/docs/VERIFICATION.md`. Không chạy lại UI Android hoặc thay/deploy Rules trong lượt này.
+## Cập nhật ngày 15/12/2026
+
+Rules trong database.rules.json đã triển khai lên pawpal-e40a5 và được đọc lại xác nhận. Kiểm tra khoảng ngày khuyến mãi trên dữ liệu hoàn chỉnh sau ghi để chặn cập nhật một phần làm mất hoặc đảo khoảng ngày. Các quyền chủ sở hữu, manager và chỉ mục bảo vệ thú cưng vẫn áp dụng.
+
+Sửa hồ sơ thú cưng dùng Firebase transaction so sánh dữ liệu lúc mở form để phát hiện bản cũ và không tạo lại hồ sơ đã xóa. Không thêm trường bắt buộc vào hồ sơ cũ. Dịch vụ dùng revision để làm mới báo giá, chặn chọn trùng thành phần gói và ẩn gói khi thành phần không khả dụng. Khi nâng cấp, cập nhật cả backend để nhận editingAid/version khi lấy giờ cho lịch đang sửa.
+
+Đã kiểm tra APK debug Pixel 7 với Firebase thật và MySQL online qua backend cục bộ. Đã thu hồi quyền manager tạm và dọn thú cưng/dịch vụ/nhân viên thử. Backend có 96 bài kiểm tra đạt, frontend có 55, Rules Emulator có 13 và Auth Emulator có 9 tình huống đạt. Xem backend/docs/VERIFICATION.md về phạm vi, nguồn dữ liệu và các giới hạn. Cloudinary vẫn chưa được cấu hình.

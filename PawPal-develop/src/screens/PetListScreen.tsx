@@ -28,13 +28,13 @@ export function PetListScreen() {
   const [editor, setEditor] = useState<{ pet?: Pet } | null>(null);
   const [deleting, setDeleting] = useState<Pet | null>(null);
   async function save(draft: PetDraft) {
-    if (await data.save(draft, editor?.pet?.id)) {
+    if (await data.save(draft, editor?.pet)) {
       setEditor(null);
       showSuccess('Đã lưu hồ sơ thú cưng.');
     }
   }
   async function remove() {
-    if (deleting && (await data.remove(deleting.id))) {
+    if (deleting && (await data.remove(deleting))) {
       setDeleting(null);
       showSuccess('Đã xóa hồ sơ thú cưng.');
     }

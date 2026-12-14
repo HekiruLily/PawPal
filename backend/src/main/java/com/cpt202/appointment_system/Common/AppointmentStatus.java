@@ -18,6 +18,10 @@ public final class AppointmentStatus {
         return "pending".equals(status) && a.getStartTime() != null
                 && a.getStartTime().getTime() <= System.currentTimeMillis() ? "expired" : status;
     }
+    public static boolean canSelfCancel(String status, java.time.Instant start, java.time.Instant now) {
+        return ("pending".equals(status) && start.isAfter(now))
+                || ("confirmed".equals(status) && !start.isBefore(now.plusSeconds(86400)));
+    }
     public static boolean open(Appointment a) {
         return "pending".equals(current(a)) || "confirmed".equals(current(a));
     }

@@ -169,6 +169,8 @@ test('manager can store valid promotions and invalid offers are rejected', async
       promotionEnd: '2026-11-30',
     }),
   );
+  await assertFails(update(target, { revision: 1, promotionEnd: null }));
+  await assertFails(update(target, { revision: 1, promotionStart: '2026-12-01' }));
   await assertFails(
     set(target, {
       ...service,
@@ -249,8 +251,16 @@ test('actual pet and service modules work against rules, including a cold transa
   try {
     const { savePet, deletePet } = require('../src/services/petService.ts');
     const saved = await savePet({ ...pet, age: '2', name: 'Mít' });
+    const guard = 'petBookings/alice/' + saved.id + '/test';
+    await env.withSecurityRulesDisabled(ctx => set(ref(ctx.database(), guard), true));
+    await rejects(deletePet(saved), /Thú cưng đang có lịch/);
+    await env.withSecurityRulesDisabled(ctx => remove(ref(ctx.database(), guard)));
     await assertSucceeds(get(ref(database, `pets/alice/${saved.id}`)));
-    await deletePet(saved.id);
+    const edited = await savePet({ ...pet, age: '2', name: 'Mít mới' }, saved);
+    await rejects(savePet({ ...pet, age: '3' }, saved), /đã thay đổi/);
+    await rejects(deletePet(saved), /đã thay đổi/);
+    await deletePet(edited);
+    await rejects(savePet({ ...pet, age: '3' }, edited), /đã thay đổi/);
     if ((await get(ref(database, `pets/alice/${saved.id}`))).exists()) {
       throw new Error('Pet was not deleted');
     }

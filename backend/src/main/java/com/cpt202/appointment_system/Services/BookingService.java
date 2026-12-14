@@ -47,6 +47,12 @@ public class BookingService {
     }
     private List<Map<String, Object>> slots(User user, LocalDate date, BookingForm form, FirebaseBridgeService.Selection prepared) {
         require(date != null && !date.isBefore(LocalDate.now(ApiViews.ZONE)), "Ngày phải từ hôm nay trở đi.");
+        Integer editing = form.getEditingAid();
+        if (editing != null) {
+            Appointment original = appointments.findById(editing)
+                    .orElseThrow(() -> new ApiException(404, "Không tìm thấy lịch hẹn."));
+            checkEditable(user, original, form);
+        }
         Integer petId;
         List<AppointmentItem> items;
         if (prepared == null) { petId = ownedPet(user, form.getPetId(), false).getPid(); items = selection(form.getServiceIds(), false); }
@@ -64,7 +70,7 @@ public class BookingService {
             Instant start = date.atStartOfDay(ApiViews.ZONE).plusMinutes(minute).toInstant();
             if (!start.isAfter(Instant.now())) continue;
             Groomer chosen = available(staff, existing, form.getGroomerId(), petId, start,
-                    start.plusSeconds(duration * 60L), items.get(0).isVeterinary(), null);
+                    start.plusSeconds(duration * 60L), items.get(0).isVeterinary(), editing);
             if (chosen != null) out.add(Map.of("startTime", start.atZone(ApiViews.ZONE).toOffsetDateTime(), "groomerId", chosen.getGid()));
         }
         return out;
@@ -120,9 +126,7 @@ public class BookingService {
     private Map<String, Object> edit(User user, Integer id, BookingForm form, FirebaseBridgeService.Selection prepared, String firebaseLock) {
         List<Groomer> staff = lockStaff();
         Appointment a = locked(id);
-        owned(user, a); checkVersion(a, form.getVersion());
-        require("pending".equals(AppointmentStatus.current(a)), "Chỉ sửa lịch đang chờ xác nhận.");
-        require(a.getEditCount() == null || a.getEditCount() < 1, "Mỗi lịch chỉ được sửa một lần.");
+        checkEditable(user, a, form);
         firebase.selection(user, form, prepared);
         firebaseBookings.releaseAfterCommit(a.getFirebaseLockKey()); a.setFirebaseLockKey(firebaseLock);
         Pet pet = ownedPet(user, form.getPetId(), true);
@@ -142,8 +146,9 @@ public class BookingService {
         groomers.lockSchedule();
         Appointment a = locked(id); owned(user, a); checkVersion(a, version);
         String status = AppointmentStatus.current(a);
-        require(AppointmentStatus.open(a) && a.getStartTime().toInstant().isAfter(Instant.now()), "Lịch không còn được tự hủy.");
-        require("pending".equals(status) || a.getStartTime().toInstant().isAfter(Instant.now().plusSeconds(86400)), "Lịch đã xác nhận cần báo hủy trước 24 giờ.");
+        Instant now = Instant.now();
+        require(AppointmentStatus.open(a) && a.getStartTime().toInstant().isAfter(now), "Lịch không còn được tự hủy.");
+        require(AppointmentStatus.canSelfCancel(status, a.getStartTime().toInstant(), now), "Lịch đã xác nhận cần báo hủy trước 24 giờ.");
         a.setStatus("cancelled"); a.setCancelTime(Timestamp.from(Instant.now()));
         firebaseBookings.releaseAfterCommit(a.getFirebaseLockKey());
         appointments.flush(); notifications.changed(a); return ApiViews.appointment(a);
@@ -221,6 +226,11 @@ public class BookingService {
         Appointment a = entities.find(Appointment.class, id, LockModeType.PESSIMISTIC_WRITE);
         if (a == null) throw new ApiException(404, "Không tìm thấy lịch hẹn.");
         entities.refresh(a, LockModeType.PESSIMISTIC_WRITE); return a;
+    }
+    private void checkEditable(User user, Appointment a, BookingForm form) {
+        owned(user, a); checkVersion(a, form.getVersion());
+        require("pending".equals(AppointmentStatus.current(a)), "Chỉ sửa lịch đang chờ xác nhận.");
+        require(a.getEditCount() == null || a.getEditCount() < 1, "Mỗi lịch chỉ được sửa một lần.");
     }
     private void owned(User user, Appointment a) {
         if (!user.getUid().equals(a.getUser().getUid())) throw new ApiException(404, "Không tìm thấy lịch hẹn.");

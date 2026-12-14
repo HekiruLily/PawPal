@@ -35,6 +35,21 @@ export function timeLabel(value: string) {
     minute: '2-digit',
   });
 }
+export function selectionConflict(
+  items: import('../api/serviceApi').ServiceItem[],
+) {
+  const covered = new Set<string>();
+  for (const item of items) {
+    if ((item.category === 'Sức khỏe') !== (items[0].category === 'Sức khỏe'))
+      return 'Khám sức khỏe cần đặt riêng với các dịch vụ chăm sóc.';
+    for (const id of [item.id, ...Object.keys(item.packageItems || {})]) {
+      if (covered.has(id))
+        return item.name + ' trùng với dịch vụ đã chọn trong gói.';
+      covered.add(id);
+    }
+  }
+  return '';
+}
 export function effectiveStatus(item: Appointment, now = Date.now()) {
   return item.status === 'pending' && Date.parse(item.startTime) <= now
     ? 'expired'

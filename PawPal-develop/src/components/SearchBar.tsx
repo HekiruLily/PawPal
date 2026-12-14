@@ -13,7 +13,7 @@ export function SearchBar({
       value={value}
       onChangeText={onChangeText}
       placeholder={placeholder}
-      accessibilityLabel="Tìm dịch vụ"
+      accessibilityLabel={placeholder}
       placeholderTextColor={colors.muted}
       style={[styles.input, !inset && styles.flush]}
       returnKeyType="search"

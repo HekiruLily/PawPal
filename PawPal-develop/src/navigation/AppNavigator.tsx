@@ -82,7 +82,7 @@ export function AppNavigator() {
     );
   }
   return (
-    <Stack.Navigator id="root-stack" screenOptions={{ headerShown: false }}>
+    <Stack.Navigator key={user ? user.uid + ":" + user.role : "guest"} id="root-stack" screenOptions={{ headerShown: false }}>
       {!user ? (
         <>
           <Stack.Screen name={ROUTES.LOGIN} component={LoginScreen} />

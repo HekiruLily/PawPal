@@ -183,6 +183,26 @@ class BookingIntegrationTest {
         mvc.perform(post("/appointment-system/api/auth/login").contentType(MediaType.APPLICATION_JSON).content("{\"username\":\"customer\",\"password\":\"wrong\"}"))
             .andExpect(status().isUnauthorized());
     }
+    @Test void confirmedCancellationIncludesExactly24Hours() {
+        Instant now = Instant.parse("2026-12-15T03:00:00Z");
+        Instant limit = now.plusSeconds(86400);
+        assertTrue(AppointmentStatus.canSelfCancel("confirmed", limit, now));
+        assertTrue(AppointmentStatus.canSelfCancel("confirmed", limit.plusMillis(1), now));
+        assertFalse(AppointmentStatus.canSelfCancel("confirmed", limit.minusMillis(1), now));
+    }
+    @Test void editingSlotsExcludeOnlyTheOwnedEditableAppointment() {
+        BookingForm f = form(pet, bath);
+        Map<String,Object> a = booking.create(customer, f);
+        LocalDate day = f.getStartTime().toLocalDate();
+        f.setEditingAid((Integer)a.get("aid"));
+        f.setVersion((Long)a.get("version"));
+        assertTrue(booking.slots(customer, day, f).stream().anyMatch(s -> s.get("startTime").equals(f.getStartTime())));
+        BookingForm foreign = form(otherPet, bath);
+        foreign.setEditingAid(f.getEditingAid()); foreign.setVersion(f.getVersion());
+        assertThrows(ApiException.class, () -> booking.slots(other, day, foreign));
+        f.setVersion(f.getVersion() + 1);
+        assertThrows(ApiException.class, () -> booking.slots(customer, day, f));
+    }
     @Test void editsExactlyOnceAndNotificationsAreOwned() {
         BookingForm f = form(pet, bath); Map<String,Object> a = booking.create(customer, f); Integer id = (Integer)a.get("aid");
         f.setVersion((Long)a.get("version")); f.setStartTime(f.getStartTime().plusMinutes(30)); Map<String,Object> changed = booking.edit(customer, id, f);

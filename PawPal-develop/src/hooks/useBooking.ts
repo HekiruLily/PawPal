@@ -6,7 +6,7 @@ import {
   Slot,
 } from '../api/appointmentApi';
 import type { ServiceItem } from '../api/serviceApi';
-import { errorMessage } from '../utils/errors';
+import { errorMessage, isNetworkFailure } from '../utils/errors';
 
 export function useBooking(
   petId: string,
@@ -14,6 +14,7 @@ export function useBooking(
   date: string,
   groomerId: number | undefined,
   enabled: boolean,
+  original?: Appointment,
 ) {
   const [quote, setQuote] = useState<Quote | null>(null);
   const [slots, setSlots] = useState<Slot[]>([]);
@@ -24,6 +25,9 @@ export function useBooking(
   const [attempt, setAttempt] = useState(0);
   const live = useRef(true);
   const sending = useRef(false);
+  const editingAid = original?.aid;
+  const version = original?.version;
+  const revisions = services.map(item => item.revision).join(',');
   const serviceKey = services
     .map(item => item.id)
     .sort()
@@ -50,7 +54,14 @@ export function useBooking(
         const ids = serviceKey.split(',');
         const [price, times] = await Promise.all([
           appointmentApi.quote(petId, ids),
-          appointmentApi.slots(date, petId, ids, groomerId),
+          appointmentApi.slots(
+            date,
+            petId,
+            ids,
+            groomerId,
+            editingAid,
+            version,
+          ),
         ]);
         if (active) {
           setQuote(price);
@@ -66,9 +77,19 @@ export function useBooking(
     return () => {
       active = false;
     };
-  }, [petId, serviceKey, date, groomerId, enabled, attempt]);
+  }, [
+    petId,
+    serviceKey,
+    date,
+    groomerId,
+    enabled,
+    attempt,
+    revisions,
+    editingAid,
+    version,
+  ]);
   async function submit(edit?: Appointment) {
-    if (!quote || !slot || sending.current) return null;
+    if (!enabled || !quote || !slot || sending.current) return null;
     sending.current = true;
     setBusy(true);
     setError('');
@@ -88,7 +109,11 @@ export function useBooking(
       return live.current ? result : null;
     } catch (reason) {
       if (live.current) {
-        setError(errorMessage(reason));
+        setError(
+          isNetworkFailure(reason)
+            ? 'Chưa rõ kết quả. Kiểm tra Lịch hẹn trước khi gửi lại.'
+            : errorMessage(reason),
+        );
         setSlot(null);
       }
       return null;

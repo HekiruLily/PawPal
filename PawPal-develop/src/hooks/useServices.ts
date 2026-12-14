@@ -51,10 +51,22 @@ export function useServices(manager = false) {
       stop?.();
     };
   }, [attempt]);
-  const available = useMemo(
-    () => items.filter(item => manager || item.active),
-    [items, manager],
-  );
+  const available = useMemo(() => {
+    if (manager) return items;
+    const catalog = new Map(items.map(item => [item.id, item]));
+    return items.filter(
+      item =>
+        item.active &&
+        Object.keys(item.packageItems || {}).every(id => {
+          const member = catalog.get(id);
+          return (
+            member?.active &&
+            !member.packageItems &&
+            (member.category === 'Sức khỏe') === (item.category === 'Sức khỏe')
+          );
+        }),
+    );
+  }, [items, manager]);
   const categories = useMemo(
     () => ['Tất cả', ...new Set(available.map(item => item.category))],
     [available],
@@ -81,7 +93,7 @@ export function useServices(manager = false) {
     setActionError('');
     try {
       await operation();
-      return true;
+      return live.current;
     } catch (reason) {
       if (live.current) {
         setActionError(errorMessage(reason));

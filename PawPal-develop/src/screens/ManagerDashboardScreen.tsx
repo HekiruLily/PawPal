@@ -158,8 +158,8 @@ export function ManagerDashboardScreen({ navigation }: { navigation: any }) {
               report ? formatCurrency(report.revenue) : '—',
             ],
             ['Lịch hoàn thành', report?.statusCounts.completed ?? '—'],
-            ['Khách hàng', report?.customerCount ?? '—'],
-            ['Thú cưng', report?.petCount ?? '—'],
+            ['Khách đã đồng bộ', report?.customerCount ?? '—'],
+            ['Thú cưng đã đồng bộ', report?.petCount ?? '—'],
           ]}
         />
         {report ? <ReportCharts data={report} /> : null}
