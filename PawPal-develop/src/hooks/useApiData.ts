@@ -6,8 +6,12 @@ import { errorMessage } from '../utils/errors';
 // Refresh server screens on focus and discard late responses after account changes.
 export function useApiData<T>(load: () => Promise<T>, key = '') {
   const { user } = useAuth();
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState('');
+  const scope = `${user?.uid}:${user?.role}:${key}`;
+  const [snapshot, setSnapshot] = useState<{
+    scope: string;
+    data: T | null;
+    error: string;
+  }>({ scope: '', data: null, error: '' });
   const [loading, setLoading] = useState(true);
   const lifecycle = useRef({ generation: 0, active: false, scope: '' });
   const loader = useRef(load);
@@ -17,14 +21,23 @@ export function useApiData<T>(load: () => Promise<T>, key = '') {
     if (!state.active) return;
     const current = ++state.generation;
     setLoading(true);
-    setError('');
+    const requestScope = state.scope;
+    setSnapshot(previous =>
+      previous.scope === requestScope
+        ? { ...previous, error: '' }
+        : { scope: requestScope, data: null, error: '' },
+    );
     try {
       const value = await loader.current();
-      if (state.generation === current) setData(value);
+      if (state.generation === current)
+        setSnapshot({ scope: requestScope, data: value, error: '' });
     } catch (reason) {
       if (state.generation === current) {
-        setData(null);
-        setError(errorMessage(reason));
+        setSnapshot({
+          scope: requestScope,
+          data: null,
+          error: errorMessage(reason),
+        });
       }
     } finally {
       if (state.generation === current) setLoading(false);
@@ -33,8 +46,6 @@ export function useApiData<T>(load: () => Promise<T>, key = '') {
   useFocusEffect(
     useCallback(() => {
       const state = lifecycle.current;
-      const scope = `${user?.uid}:${key}`;
-      if (scope !== state.scope) setData(null);
       state.scope = scope;
       state.active = true;
       reload();
@@ -42,7 +53,12 @@ export function useApiData<T>(load: () => Promise<T>, key = '') {
         state.active = false;
         state.generation++;
       };
-    }, [reload, user?.uid, key]),
+    }, [reload, scope]),
   );
-  return { data, error, loading, reload };
+  return {
+    data: snapshot.scope === scope ? snapshot.data : null,
+    error: snapshot.scope === scope ? snapshot.error : '',
+    loading: snapshot.scope !== scope || loading,
+    reload,
+  };
 }

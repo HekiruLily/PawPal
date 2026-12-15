@@ -16,7 +16,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.ui.Model;
 
-import com.cpt202.appointment_system.Controllers.ManagerController;
+import com.cpt202.appointment_system.Controllers.ManagerWebController;
 import com.cpt202.appointment_system.Models.Groomer;
 import com.cpt202.appointment_system.Models.ServiceType;
 import com.cpt202.appointment_system.Models.User;
@@ -44,7 +44,7 @@ public class ManagerControllerTest {
     private Model model;
 
     @InjectMocks
-    private ManagerController managerController;
+    private ManagerWebController managerController;
 
     @BeforeEach
     public void setUp() throws Exception {

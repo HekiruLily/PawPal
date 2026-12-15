@@ -11,8 +11,7 @@ import { SearchBar } from '../components/SearchBar';
 import { DataState } from '../components/DataState';
 import { EmptyState } from '../components/EmptyState';
 import { BottomSheetModal } from '../components/BottomSheetModal';
-import { FormField } from '../components/FormField';
-import { PhotoPicker } from '../components/PhotoPicker';
+import { GroomerForm } from '../components/GroomerForm';
 import { colors, ui } from '../theme';
 import { fonts } from '../theme/typography';
 import { errorMessage, isNetworkFailure } from '../utils/errors';
@@ -51,7 +50,9 @@ export function ManageGroomersScreen() {
           setQuery(form.name.trim());
           setForm(null);
         }
-        setError('Chưa rõ kết quả lưu. Kiểm tra danh sách nhân viên trước khi gửi lại.');
+        setError(
+          'Chưa rõ kết quả lưu. Kiểm tra danh sách nhân viên trước khi gửi lại.',
+        );
         await data.reload();
       } else {
         setError(errorMessage(reason));
@@ -82,7 +83,7 @@ export function ManageGroomersScreen() {
     const value = { ...form, name: form.name.trim() };
     perform(() => (value.gid ? data.update(value) : data.create(value)), true);
   }
-  const change = (key: keyof Groomer, value: unknown) =>
+  const change = <K extends keyof Groomer>(key: K, value: Groomer[K]) =>
     setForm(current => ({ ...current, [key]: value }));
   return (
     <SafeAreaView edges={['top']} style={ui.screen}>
@@ -255,100 +256,17 @@ export function ManageGroomersScreen() {
         onClose={() => setForm(null)}
       >
         {form ? (
-          <View style={ui.stack}>
-            <FormField
-              label="Tên nhân viên"
-              value={form.name}
-              onChangeText={value => change('name', value)}
-              maxLength={50}
-              editable={!busy}
-            />
-            <FormField
-              label="Giới tính"
-              value={form.gender}
-              options={['Nam', 'Nữ', 'Khác']}
-              onChangeText={value => change('gender', value)}
-              editable={!busy}
-            />
-            <FormField
-              label="Chức danh"
-              value={form.title || ''}
-              onChangeText={value => change('title', value)}
-              maxLength={50}
-              editable={!busy}
-            />
-            <FormField
-              label="Số năm kinh nghiệm"
-              value={String(form.experienceYears ?? 0)}
-              onChangeText={value => change('experienceYears', Number(value))}
-              keyboardType="number-pad"
-              editable={!busy}
-            />
-            <FormField
-              label="Chuyên môn (ngăn cách bằng dấu phẩy)"
-              value={form.specialties || ''}
-              onChangeText={value => change('specialties', value)}
-              maxLength={500}
-              editable={!busy}
-            />
-            <FormField
-              label="Hạng nhân viên"
-              value={String(form.rank ?? 1)}
-              onChangeText={value => change('rank', Number(value))}
-              keyboardType="number-pad"
-              editable={!busy}
-            />
-            <FormField
-              label="Số điện thoại"
-              value={form.phoneNumber || ''}
-              onChangeText={value => change('phoneNumber', value)}
-              keyboardType="phone-pad"
-              maxLength={20}
-              editable={!busy}
-            />
-            <FormField
-              label="Địa chỉ"
-              value={form.address || ''}
-              onChangeText={value => change('address', value)}
-              maxLength={160}
-              editable={!busy}
-            />
-            <FormField
-              label="Mô tả"
-              value={form.description || ''}
-              onChangeText={value => change('description', value)}
-              multiline
-              maxLength={255}
-              editable={!busy}
-            />
-            <PhotoPicker
-              imageURL={form.imageURL || ''}
-              uploading={image.uploading}
-              error={image.error}
-              disabled={busy}
-              onChoose={async () => {
-                const url = await image.selectImage();
-                if (url) change('imageURL', url);
-              }}
-            />
-            {error ? (
-              <Text style={ui.error} accessibilityRole="alert">
-                {error}
-              </Text>
-            ) : null}
-            <ActionButton
-              title="Lưu nhân viên"
-              loading={busy}
-              disabled={image.uploading}
-              onPress={save}
-            />
-            <ActionButton
-              title="Hủy"
-              variant="secondary"
-              disabled={busy || image.uploading}
-              onPress={() => setForm(null)}
-            />
-          </View>
+          <GroomerForm
+            value={form}
+            busy={busy}
+            uploading={image.uploading}
+            uploadError={image.error}
+            error={error}
+            onChange={change}
+            onChooseImage={image.selectImage}
+            onSubmit={save}
+            onCancel={() => setForm(null)}
+          />
         ) : null}
       </BottomSheetModal>
     </SafeAreaView>

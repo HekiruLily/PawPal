@@ -1,5 +1,17 @@
 import { backendRequest, backendRequestText } from './backendSession';
 import { appointmentApi, Appointment } from './appointmentApi';
+export type ReportPeriod = '7' | '30' | 'all';
+export type UserSummary = {
+  uid: number;
+  username: string;
+  firebaseUid?: string | null;
+  name?: string | null;
+  email?: string | null;
+  phoneNumber?: string | null;
+  address?: string | null;
+  imageURL?: string | null;
+  role: 'customer' | 'manager';
+};
 export type ReportSummary = {
   totalAppointments: number;
   revenue: number;
@@ -16,36 +28,36 @@ export async function getReportData(_year = new Date().getFullYear()) {
   return { ...data, annual: [], quarterly: [] };
 }
 export const managerApi = {
-  getDashboard: (period: string | number = '7') =>
+  getDashboard: (period: ReportPeriod = '7') =>
     backendRequest(
       `/maintain/api/dashboard?period=${period}&summary=true`,
       {},
       true,
     ) as Promise<ReportSummary>,
-  getReportSummary: (period = '7') =>
+  getReportSummary: (period: ReportPeriod = '7') =>
     backendRequest(
       `/maintain/api/reports?period=${encodeURIComponent(period)}&summary=true`,
       {},
       true,
     ) as Promise<ReportSummary>,
-  getReportCsv: (period = '7') =>
+  getReportCsv: (period: ReportPeriod = '7') =>
     backendRequestText(
       `/maintain/api/reports.csv?period=${encodeURIComponent(period)}`,
     ),
-  getReports: (period = '7') =>
+  getReports: (period: ReportPeriod = '7') =>
     backendRequest(
       `/maintain/api/reports?period=${period}`,
       {},
       true,
     ) as Promise<ReportData>,
   listUsers: () =>
-    backendRequest('/maintain/api/users', {}, true) as Promise<any[]>,
+    backendRequest('/maintain/api/users', {}, true) as Promise<UserSummary[]>,
   searchUsers: (q: string) =>
     backendRequest(
       `/maintain/api/users?q=${encodeURIComponent(q)}`,
       {},
       true,
-    ) as Promise<any[]>,
+    ) as Promise<UserSummary[]>,
   getUserDetail: async (uid: number) => {
     const user = (await managerApi.listUsers()).find(
       item => item.uid === Number(uid),

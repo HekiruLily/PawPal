@@ -1,3 +1,4 @@
+import type { CustomerScreenProps } from '../navigation/types';
 import React, { useEffect, useState } from 'react';
 import {
   Image,
@@ -12,11 +13,10 @@ import Feather from 'react-native-vector-icons/Feather';
 import { useAuth } from '../context/AuthContext';
 import { usePets } from '../hooks/usePets';
 import { useServices } from '../hooks/useServices';
-import { useApiData } from '../hooks/useApiData';
+import { useGroomers } from '../hooks/useGroomers';
 import { useBooking } from '../hooks/useBooking';
 import { useProfile } from '../hooks/useProfile';
 import { useImageUpload } from '../hooks/useImageUpload';
-import { groomerApi } from '../api/groomerApi';
 import {
   selectionConflict,
   dateLabel,
@@ -33,11 +33,13 @@ import { DataState } from '../components/DataState';
 import { EmptyState } from '../components/EmptyState';
 import { PetForm } from '../components/PetForm';
 import { BottomSheetModal } from '../components/BottomSheetModal';
+import { BookingProgress } from '../components/BookingProgress';
+import { BookingDatePicker } from '../components/BookingDatePicker';
+import { BookingTimeSlots } from '../components/BookingTimeSlots';
 import { ROUTES } from '../navigation/routes';
 import { colors, ui } from '../theme';
 import { fonts } from '../theme/typography';
 
-const stages = ['Thú cưng', 'Dịch vụ', 'Ngày giờ', 'Xác nhận'];
 const titles = [
   'Đặt lịch cho bé nào?',
   'Bé cần dịch vụ gì?',
@@ -47,14 +49,11 @@ const titles = [
 export function BookingScreen({
   navigation,
   route,
-}: {
-  navigation: any;
-  route: any;
-}) {
+}: CustomerScreenProps<'Booking'>) {
   const { user } = useAuth();
   const pets = usePets(user!.uid);
   const services = useServices();
-  const staff = useApiData(groomerApi.listPublic);
+  const staff = useGroomers(false);
   const profile = useProfile();
   const image = useImageUpload();
   const [step, setStep] = useState(0);
@@ -156,17 +155,7 @@ export function BookingScreen({
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content}
       >
-        <View style={styles.progress}>
-          {stages.map((stage, index) => (
-            <View
-              key={stage}
-              style={[styles.bar, index <= step && styles.barOn]}
-            />
-          ))}
-        </View>
-        <Text style={styles.step}>
-          Bước {step + 1}/4 · {stages[step]}
-        </Text>
+        <BookingProgress step={step} />
         <Text accessibilityRole="header" style={ui.title}>
           {titles[step]}
         </Text>
@@ -327,41 +316,10 @@ export function BookingScreen({
               error={staff.error}
               onRetry={staff.reload}
             />
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.days}
-            >
-              {Array.from({ length: 5 }, (_, index) =>
-                storeDate(new Date(Date.now() + index * 86400000)),
-              ).map((value, index) => (
-                <Pressable
-                  key={value}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: date === value }}
-                  onPress={() => setDate(value)}
-                  style={[styles.day, date === value && styles.selected]}
-                >
-                  <Text style={ui.meta}>
-                    {index === 0
-                      ? 'Hôm nay'
-                      : ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][
-                          new Date(`${value}T00:00:00Z`).getUTCDay()
-                        ]}
-                  </Text>
-                  <Text style={ui.heading}>
-                    {value.slice(8)}/{value.slice(5, 7)}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-            <FormField
-              label="Hoặc chọn ngày (năm-tháng-ngày)"
-              value={date}
-              onChangeText={setDate}
-              placeholder="2026-12-01"
-              maxLength={10}
-              error={dateValid ? '' : 'Chọn ngày hợp lệ từ hôm nay trở đi.'}
+            <BookingDatePicker
+              date={date}
+              dateValid={dateValid}
+              onChange={setDate}
             />
             {dateValid ? (
               <DataState
@@ -370,35 +328,11 @@ export function BookingScreen({
                 onRetry={booking.retry}
               />
             ) : null}
-            <Text style={ui.heading}>Giờ còn trống</Text>
-            <View style={ui.wrap}>
-              {(dateValid ? booking.slots : [])
-                .filter(
-                  (value, index, list) =>
-                    list.findIndex(
-                      entry => entry.startTime === value.startTime,
-                    ) === index,
-                )
-                .map(value => (
-                  <Pressable
-                    key={value.startTime}
-                    accessibilityRole="radio"
-                    accessibilityState={{
-                      checked: booking.slot?.startTime === value.startTime,
-                    }}
-                    style={[
-                      styles.time,
-                      booking.slot?.startTime === value.startTime &&
-                        styles.selected,
-                    ]}
-                    onPress={() => booking.setSlot(value)}
-                  >
-                    <Text style={styles.price}>
-                      {timeLabel(value.startTime)}
-                    </Text>
-                  </Pressable>
-                ))}
-            </View>
+            <BookingTimeSlots
+              slots={dateValid ? booking.slots : []}
+              selected={booking.slot}
+              onSelect={booking.setSlot}
+            />
             {dateValid &&
             !invalidStaff &&
             !missing &&
@@ -540,10 +474,6 @@ export function BookingScreen({
 }
 const styles = StyleSheet.create({
   content: { ...ui.content, gap: 12 },
-  progress: { ...ui.row, gap: 6 },
-  bar: { flex: 1, height: 5, borderRadius: 4, backgroundColor: colors.line },
-  barOn: { backgroundColor: colors.button },
-  step: { ...ui.meta, fontSize: 12, fontFamily: fonts.bold },
   option: {
     ...ui.row,
     borderWidth: 1,
@@ -555,29 +485,6 @@ const styles = StyleSheet.create({
   selected: { borderColor: colors.tealDark, backgroundColor: colors.tealLight },
   petPhoto: { width: 54, height: 54, borderRadius: 12 },
   price: { ...ui.body, fontSize: 13, fontFamily: fonts.bold },
-  days: { gap: 7 },
-  day: {
-    minWidth: 70,
-    minHeight: 69,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: colors.card,
-    padding: 8,
-    gap: 3,
-  },
-  time: {
-    minWidth: 72,
-    minHeight: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.line,
-    backgroundColor: colors.card,
-  },
   footer: {
     borderTopWidth: 1,
     borderTopColor: colors.line,

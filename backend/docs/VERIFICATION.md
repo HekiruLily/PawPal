@@ -184,3 +184,26 @@ Bằng chứng cục bộ: slots-paired-performance.json, slots-live-result.json
 Lần mở đầu sau cold boot báo không tải được JavaScript, Reload còn màn trắng. Đã nối cổng backend/Metro và mở lại tiến trình app khi Metro sẵn sàng; đăng nhập và toàn bộ các bước trên sau đó đạt. Đây là khôi phục môi trường chạy debug, không thay mã ứng dụng trong lượt kiểm tra. Không phát hiện lỗi nghiệp vụ hoặc HTTP timeout trong các thao tác đã quan sát. Các thời gian ObservedSeconds trong công cụ QA bao gồm dump/poll UI, không phải số đo HTTP hoặc tốc độ render.
 
 Để lại app ở Lịch sử, hiển thị lịch QA đã hủy; máy ảo, backend chính và Metro tiếp tục chạy. Bằng chứng cục bộ trong _pawpal_audit_tmp/slots-android-ui-result.json, slots-android-cloud-result.json và slots-android-ui-*.png. Không đưa công cụ QA, thông tin đăng nhập hoặc khóa lên Git. Lượt này kiểm tra các luồng khách hàng giờ trống/đặt/sửa/hủy, không phải kiểm tra lại mọi màn quản lý hoặc benchmark tải.
+
+## Giai đoạn 4 — Tổ chức mã và kiểm tra tương thích ngày 15/12/2026
+
+### Phạm vi
+
+Tách HTML và biểu mẫu cũ sang AppointmentWebController và ManagerWebController trong Controllers. AppointmentController và ManagerController xử lý API. Đối chiếu trước và sau cho thấy cả 52 cặp phương thức HTTP và đường dẫn vẫn giữ nguyên, không trùng. Models có GroomerForm, ServiceTypeForm và AppointmentStatusForm để giới hạn trường đầu vào API. ReportService tính các số liệu tổng quan. Không đổi schema MySQL, Firebase Rules hay cấu hình triển khai.
+
+React Native dùng kiểu tham số điều hướng cho đặt, sửa và lọc lịch. Các hook tải nhân viên, thống kê, báo cáo và khách hàng theo quyền, tài khoản và kỳ. Tách BookingProgress, BookingDatePicker, BookingTimeSlots và GroomerForm trong components. Giữ hợp đồng finishTime, báo cáo tổng hợp và báo cáo đầy đủ đã dùng từ trước. Màn phản hồi vẫn nêu giới hạn chưa có backend.
+
+### Kết quả kiểm tra
+
+- Trước khi tách controller, 43 kiểm tra tích hợp đạt. Sau thay đổi, Maven verify đạt 112 bài, không bỏ qua bài nào. Các kiểm tra tự động có dùng H2 và mock.
+- TypeScript và ESLint trên phần thay đổi đạt. Jest đạt 65 bài trong 14 bộ. Hai ca tái hiện lỗi CSV đã chuyển từ trượt sang đạt. Bấm liên tiếp chỉ tạo một yêu cầu đang chạy. Lỗi trả muộn của kỳ cũ không hiện khi chuyển kỳ rồi quay lại. Bộ booking cũ vẫn ghi cảnh báo act trong môi trường Jest.
+- Firebase Emulator đạt 13 kiểm tra Rules và 9 tình huống Auth, độc lập với thử nghiệm cloud.
+- Spring chạy trên máy với MySQL online qua TLS và Firebase thật. Bảy nhóm kiểm tra API đạt, gồm hiển thị năm trang quản lý HTML, biểu mẫu nhân viên và dịch vụ SQL, phân quyền, giờ trống, đặt/sửa/phân công/xác nhận/hủy lịch, thống kê và CSV. Server từ chối phiên bản cũ, phiên bản sai kiểu, đọc lịch của khách khác và hoàn thành trước giờ. API dịch vụ SQL cũ được kiểm tra riêng, ứng dụng vẫn dùng Firebase cho danh mục dịch vụ.
+- APK debug Pixel 7 dùng JavaScript qua Metro. Đã tạo hồ sơ thú cưng, chọn gói, đổi ngày, đặt 08:00 rồi sửa thành 09:00 ngày 17/12/2026. Sau khi mở lại ứng dụng, lịch giữ giờ mới và không cho sửa lần hai. MySQL ghi nhận các phiên bản 0, 2, 3 của lịch 34 qua tạo, sửa, hủy. Giá giữ ở 420.000 đồng cho 150 phút. Firebase giữ khóa khi lịch mở và giải phóng khi hủy. Lịch chuyển sang Lịch sử, 09:00 hiện lại trong giờ trống. Xóa hồ sơ QA qua giao diện thành công.
+- Trên Android, tài khoản QA được cấp quyền quản lý tạm. Đã chuyển kỳ tổng quan 7 ngày, 30 ngày và Tất cả, mở bộ lọc Chờ xác nhận từ chuông, tìm khách hàng có và không có kết quả, mở bản xem trước CSV kỳ 30 ngày. Biểu mẫu chặn tên trống. Đối chiếu MySQL cho nhân viên QA số 11 qua thêm, tạm ngưng, sửa kinh nghiệm từ 0 lên 3 năm trong khi giữ tạm ngưng và xóa.
+
+### Giới hạn
+
+Chưa thử tải ảnh lên Cloudinary vì thiếu cấu hình. Đã kiểm tra nội dung CSV qua API và mở xem trước trên Android, không gửi báo cáo ra ngoài. Không build bản phát hành, đo tải lại hay triển khai Rules mới trong đợt này.
+
+Sau kiểm tra, Firebase đã thu hồi quyền quản lý QA. Giao diện trở về khách hàng, MySQL ghi nhận loại tài khoản 0 và API quản lý trả 403. Đã xóa thú cưng QA, khóa giữ lịch, nhân viên và dịch vụ thử chưa sử dụng. Hai lịch 33 và 34 được giữ trong lịch sử SQL với trạng thái cancelled.

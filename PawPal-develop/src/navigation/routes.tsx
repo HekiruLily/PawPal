@@ -19,4 +19,4 @@ export const ROUTES = {
   USERS: 'Users',
   REPORTS: 'Reports',
   FEEDBACK: 'Feedback',
-};
+} as const;

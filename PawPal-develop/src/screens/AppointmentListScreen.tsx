@@ -1,3 +1,4 @@
+import type { CustomerScreenProps } from '../navigation/types';
 import React, { useEffect, useState } from 'react';
 import { Alert, FlatList, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -22,10 +23,7 @@ import { ui } from '../theme';
 export function AppointmentListScreen({
   navigation,
   route,
-}: {
-  navigation: any;
-  route: any;
-}) {
+}: CustomerScreenProps<'Appointments'>) {
   const [tab, setTab] = useState('Sắp tới');
   const [filter, setFilter] = useState('Tất cả');
   const [detail, setDetail] = useState<Appointment | null>(null);

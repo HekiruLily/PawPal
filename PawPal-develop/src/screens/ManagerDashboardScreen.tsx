@@ -1,9 +1,10 @@
+import type { ManagerScreenProps } from '../navigation/types';
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import FontAwesome from 'react-native-vector-icons/FontAwesome';
-import { managerApi } from '../api/managerApi';
-import { useApiData } from '../hooks/useApiData';
+import type { ReportPeriod } from '../api/managerApi';
+import { useManagerStats } from '../hooks/useManagerStats';
 import { useAppointments } from '../hooks/useAppointments';
 import {
   storeDate,
@@ -26,9 +27,11 @@ import { ROUTES } from '../navigation/routes';
 import { colors, ui } from '../theme';
 import { fonts } from '../theme/typography';
 
-export function ManagerDashboardScreen({ navigation }: { navigation: any }) {
-  const [period, setPeriod] = useState('7');
-  const data = useApiData(() => managerApi.getDashboard(period), period);
+export function ManagerDashboardScreen({
+  navigation,
+}: ManagerScreenProps<'Overview'>) {
+  const [period, setPeriod] = useState<ReportPeriod>('7');
+  const data = useManagerStats(period);
   const appointments = useAppointments(true, { view: 'agenda', size: 10 });
   const report = data.data;
   const today = appointments.items
@@ -98,11 +101,13 @@ export function ManagerDashboardScreen({ navigation }: { navigation: any }) {
           />
         </View>
         <View style={ui.row}>
-          {[
-            ['Dịch vụ', ROUTES.SERVICES],
-            ['Nhân viên', ROUTES.GROOMERS],
-            ['Báo cáo', ROUTES.REPORTS],
-          ].map(([label, target]) => (
+          {(
+            [
+              ['Dịch vụ', ROUTES.SERVICES],
+              ['Nhân viên', ROUTES.GROOMERS],
+              ['Báo cáo', ROUTES.REPORTS],
+            ] as const
+          ).map(([label, target]) => (
             <View style={ui.grow} key={target}>
               <ActionButton
                 title={label}

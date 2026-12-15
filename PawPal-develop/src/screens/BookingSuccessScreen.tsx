@@ -1,3 +1,4 @@
+import type { RootScreenProps } from '../navigation/types';
 import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -10,10 +11,7 @@ import { colors, ui } from '../theme';
 export function BookingSuccessScreen({
   navigation,
   route,
-}: {
-  navigation: any;
-  route: any;
-}) {
+}: RootScreenProps<'BookingSuccess'>) {
   const item = route.params?.appointment;
   const edited = route.params?.edited;
   return (

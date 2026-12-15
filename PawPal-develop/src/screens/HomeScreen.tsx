@@ -1,3 +1,4 @@
+import type { CustomerScreenProps } from '../navigation/types';
 import React from 'react';
 import {
   Image,
@@ -14,8 +15,7 @@ import { useAuth } from '../context/AuthContext';
 import { useServices } from '../hooks/useServices';
 import { useProfile } from '../hooks/useProfile';
 import { useAppointments } from '../hooks/useAppointments';
-import { useApiData } from '../hooks/useApiData';
-import { groomerApi } from '../api/groomerApi';
+import { useGroomers } from '../hooks/useGroomers';
 import {
   effectiveStatus,
   dateLabel,
@@ -32,12 +32,12 @@ import { ROUTES } from '../navigation/routes';
 import { colors, ui } from '../theme';
 import { fonts } from '../theme/typography';
 
-export function HomeScreen({ navigation }: { navigation: any }) {
+export function HomeScreen({ navigation }: CustomerScreenProps<'Home'>) {
   const { user } = useAuth();
   const profile = useProfile();
   const services = useServices();
   const appointments = useAppointments(false, { view: 'upcoming', size: 1 });
-  const team = useApiData(groomerApi.listPublic);
+  const team = useGroomers(false);
   const name = (profile.profile?.name || user?.name || 'bạn')
     .trim()
     .split(' ')
@@ -92,24 +92,26 @@ export function HomeScreen({ navigation }: { navigation: any }) {
           />
         </View>
         <View style={styles.shortcuts}>
-          {[
-            ['plus', 'Đặt lịch', ROUTES.BOOKING],
-            ['scissors', 'Dịch vụ', ROUTES.SERVICES],
-            ['heart', 'Thú cưng', ROUTES.PETS],
-            ['clock', 'Lịch sử', ROUTES.APPOINTMENTS],
-          ].map(([icon, title, target], i) => (
+          {(
+            [
+              ['plus', 'Đặt lịch', ROUTES.BOOKING],
+              ['scissors', 'Dịch vụ', ROUTES.SERVICES],
+              ['heart', 'Thú cưng', ROUTES.PETS],
+              ['clock', 'Lịch sử', ROUTES.APPOINTMENTS],
+            ] as const
+          ).map(([icon, title, target], i) => (
             <Pressable
               key={target}
               accessibilityRole="button"
               accessibilityLabel={title}
               style={styles.shortcut}
               onPress={() =>
-                navigation.navigate(
-                  target,
-                  target === ROUTES.APPOINTMENTS
-                    ? { history: true, request: Date.now() }
-                    : undefined,
-                )
+                target === ROUTES.APPOINTMENTS
+                  ? navigation.navigate(target, {
+                      history: true,
+                      request: Date.now(),
+                    })
+                  : navigation.navigate(target)
               }
             >
               <View style={[styles.shortIcon, i === 0 && styles.firstIcon]}>

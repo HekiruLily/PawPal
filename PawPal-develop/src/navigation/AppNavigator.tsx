@@ -25,48 +25,76 @@ import { ManageUsersScreen } from '../screens/ManageUsersScreen';
 import { FeedbackScreen } from '../screens/FeedbackScreen';
 import { BottomTabBar } from '../components/BottomTabBar';
 import { ROUTES } from './routes';
+import type {
+  RootStackParamList,
+  CustomerTabParamList,
+  ManagerTabParamList,
+} from './types';
+import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { colors, ui } from '../theme';
 
-const Stack = createNativeStackNavigator();
-const Tabs = createBottomTabNavigator();
-const tabBar = (props: any) =>
+const Stack = createNativeStackNavigator<RootStackParamList, 'root-stack'>();
+const CustomerTab = createBottomTabNavigator<
+  CustomerTabParamList,
+  'customer-tabs'
+>();
+const ManagerTab = createBottomTabNavigator<
+  ManagerTabParamList,
+  'manager-tabs'
+>();
+const tabBar = (props: BottomTabBarProps) =>
   props.state.routes[props.state.index]?.name === ROUTES.BOOKING ? null : (
     <BottomTabBar {...props} />
   );
 function CustomerTabs() {
   return (
-    <Tabs.Navigator
+    <CustomerTab.Navigator
       id="customer-tabs"
       tabBar={tabBar}
       screenOptions={{ headerShown: false }}
     >
-      <Tabs.Screen name={ROUTES.HOME} component={HomeScreen} />
-      <Tabs.Screen name={ROUTES.SERVICES} component={ServiceListScreen} />
-      <Tabs.Screen name={ROUTES.BOOKING} component={BookingScreen} />
-      <Tabs.Screen
+      <CustomerTab.Screen name={ROUTES.HOME} component={HomeScreen} />
+      <CustomerTab.Screen
+        name={ROUTES.SERVICES}
+        component={ServiceListScreen}
+      />
+      <CustomerTab.Screen name={ROUTES.BOOKING} component={BookingScreen} />
+      <CustomerTab.Screen
         name={ROUTES.APPOINTMENTS}
         component={AppointmentListScreen}
       />
-      <Tabs.Screen name={ROUTES.PETS} component={PetListScreen} />
-    </Tabs.Navigator>
+      <CustomerTab.Screen name={ROUTES.PETS} component={PetListScreen} />
+    </CustomerTab.Navigator>
   );
 }
 function ManagerTabs() {
   return (
-    <Tabs.Navigator
+    <ManagerTab.Navigator
       id="manager-tabs"
       tabBar={tabBar}
       screenOptions={{ headerShown: false }}
     >
-      <Tabs.Screen name={ROUTES.OVERVIEW} component={ManagerDashboardScreen} />
-      <Tabs.Screen
+      <ManagerTab.Screen
+        name={ROUTES.OVERVIEW}
+        component={ManagerDashboardScreen}
+      />
+      <ManagerTab.Screen
         name={ROUTES.APPOINTMENTS}
         component={ManageAppointmentsScreen}
       />
-      <Tabs.Screen name={ROUTES.SERVICES} component={ManageServicesScreen} />
-      <Tabs.Screen name={ROUTES.GROOMERS} component={ManageGroomersScreen} />
-      <Tabs.Screen name={ROUTES.ACCOUNT} component={ManagerAccountScreen} />
-    </Tabs.Navigator>
+      <ManagerTab.Screen
+        name={ROUTES.SERVICES}
+        component={ManageServicesScreen}
+      />
+      <ManagerTab.Screen
+        name={ROUTES.GROOMERS}
+        component={ManageGroomersScreen}
+      />
+      <ManagerTab.Screen
+        name={ROUTES.ACCOUNT}
+        component={ManagerAccountScreen}
+      />
+    </ManagerTab.Navigator>
   );
 }
 export function AppNavigator() {
@@ -82,7 +110,11 @@ export function AppNavigator() {
     );
   }
   return (
-    <Stack.Navigator key={user ? user.uid + ":" + user.role : "guest"} id="root-stack" screenOptions={{ headerShown: false }}>
+    <Stack.Navigator
+      key={user ? user.uid + ':' + user.role : 'guest'}
+      id="root-stack"
+      screenOptions={{ headerShown: false }}
+    >
       {!user ? (
         <>
           <Stack.Screen name={ROUTES.LOGIN} component={LoginScreen} />

@@ -1,10 +1,9 @@
-import React, { useCallback, useRef, useState } from 'react';
-import { useFocusEffect } from '@react-navigation/native';
-import { ScrollView, Share, Text, View } from 'react-native';
+import type { RootScreenProps } from '../navigation/types';
+import React, { useState } from 'react';
+import { ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { managerApi } from '../api/managerApi';
-import { useApiData } from '../hooks/useApiData';
-import { useToast } from '../context/ToastContext';
+import type { ReportPeriod } from '../api/managerApi';
+import { useReports } from '../hooks/useReports';
 import { TopBar } from '../components/TopBar';
 import { IconButton } from '../components/IconButton';
 import { ActionButton } from '../components/ActionButton';
@@ -17,65 +16,13 @@ import {
 } from '../components/ReportCharts';
 import { formatCurrency } from '../utils/currency';
 import { statusLabels } from '../utils/appointments';
-import { useAuth } from '../context/AuthContext';
-import { errorMessage } from '../utils/errors';
 import { ui } from '../theme';
 
-export function ReportsScreen({ navigation }: { navigation: any }) {
-  const [period, setPeriod] = useState('7');
-  const [preview, setPreview] = useState(false);
-  const result = useApiData(() => managerApi.getReportSummary(period), period);
-  const { user } = useAuth();
-  const csvScope = `${user?.uid}:${period}`;
-  const current = useRef({ scope: csvScope, generation: 0, active: true });
-  const [exporting, setExporting] = useState(false);
-  const [exported, setExported] = useState({ scope: '', text: '' });
-  useFocusEffect(
-    useCallback(() => {
-      const request = current.current;
-      request.scope = csvScope;
-      request.active = true;
-      request.generation++;
-      setPreview(false);
-      setExporting(false);
-      return () => {
-        request.active = false;
-        request.generation++;
-      };
-    }, [csvScope]),
-  );
-  const { showError } = useToast();
+export function ReportsScreen({ navigation }: RootScreenProps<'Reports'>) {
+  const [period, setPeriod] = useState<ReportPeriod>('7');
+  const result = useReports(period);
+  const { csv, preview, setPreview, exporting, exportCsv } = result;
   const data = result.data;
-  const csv = exported.scope === csvScope ? exported.text : '';
-  async function exportCsv(share: boolean) {
-    if (exporting) return;
-    const request = current.current;
-    const generation = ++request.generation;
-    const scope = csvScope;
-    setExporting(true);
-    try {
-      const value = await managerApi.getReportCsv(period);
-      if (
-        !request.active ||
-        request.scope !== scope ||
-        request.generation !== generation
-      )
-        return;
-      setExported({ scope, text: value });
-      if (share)
-        await Share.share({
-          title: 'PawPal · Báo cáo lịch hẹn.csv',
-          message: value,
-        });
-      else setPreview(true);
-    } catch (reason) {
-      if (request.active && request.scope === scope)
-        showError(errorMessage(reason));
-    } finally {
-      if (request.active && request.generation === generation)
-        setExporting(false);
-    }
-  }
   return (
     <SafeAreaView edges={['top', 'bottom']} style={ui.screen}>
       <TopBar

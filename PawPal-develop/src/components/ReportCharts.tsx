@@ -1,6 +1,6 @@
 import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import type { ReportSummary } from '../api/managerApi';
+import type { ReportSummary, ReportPeriod } from '../api/managerApi';
 import { colors, ui } from '../theme';
 import { fonts } from '../theme/typography';
 import { formatCurrency } from '../utils/currency';
@@ -9,8 +9,8 @@ export function PeriodFilter({
   value,
   onChange,
 }: {
-  value: string;
-  onChange: (value: string) => void;
+  value: ReportPeriod;
+  onChange: (value: ReportPeriod) => void;
 }) {
   const labels = { '7': '7 ngày', '30': '30 ngày', all: 'Tất cả' };
   return (
@@ -20,7 +20,11 @@ export function PeriodFilter({
       options={Object.values(labels)}
       value={labels[value]}
       onChange={label =>
-        onChange(Object.keys(labels).find(key => labels[key] === label)!)
+        onChange(
+          (Object.keys(labels) as ReportPeriod[]).find(
+            key => labels[key] === label,
+          )!,
+        )
       }
     />
   );

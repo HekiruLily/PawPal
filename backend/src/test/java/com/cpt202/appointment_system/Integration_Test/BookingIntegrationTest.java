@@ -65,6 +65,72 @@ class BookingIntegrationTest {
         a.setTotalprice(180000d); a.setDurationMinutes(60);
         return appointments.saveAndFlush(a);
     }
+    @Test void webJsonCsvAndRedirectContractsRemainCompatible() throws Exception {
+        mvc.perform(get("/maintain/maintainGroomer").session(session(manager)))
+                .andExpect(status().isOk()).andExpect(view().name("MaintainGroomer")).andExpect(model().attributeExists("groomers"));
+        mvc.perform(get("/maintain/api/groomers").session(session(manager)))
+                .andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$[0].gid").value(groomer.getGid()));
+        mvc.perform(get("/maintain/api/reports?period=all&summary=true").session(session(manager)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value("0")).andExpect(jsonPath("$.data.appointments").doesNotExist());
+        mvc.perform(get("/maintain/api/reports.csv?period=all").session(session(manager)))
+                .andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith("text/csv"))
+                .andExpect(header().string("Content-Disposition", "attachment; filename=pawpal-report.csv"));
+        mvc.perform(get("/maintain/api/groomers").session(session(customer))).andExpect(status().isForbidden());
+        mvc.perform(get("/Appointment/payment")).andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/appointment-system"));
+        MockHttpSession customerSession = session(customer); customerSession.setAttribute("price", 153000d);
+        mvc.perform(get("/Appointment/payment").session(customerSession))
+                .andExpect(status().isOk()).andExpect(view().name("payment")).andExpect(model().attribute("price", 153000d));
+        mvc.perform(post("/maintain/updateGroomer").session(session(manager)).param("gid", groomer.getGid().toString())
+                .param("name", "Updated staff").param("gender", "Nữ").param("rank", "1"))
+                .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/maintain/maintainGroomer"));
+    }
+    @Test void webBookingKeepsServerPriceAndCreatesOnlyOnce() throws Exception {
+        MockHttpSession customerSession = session(customer);
+        String time = LocalDate.now(ApiViews.ZONE).plusDays(3).atTime(10, 0).toString();
+        mvc.perform(post("/Appointment/appoint").session(customerSession).param("pet.pid", pet.getPid().toString())
+                .param("serviceType.sid", bath.getSid().toString()).param("groomer.gid", groomer.getGid().toString())
+                .param("startTime", time).param("totalprice", "1"))
+                .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/Appointment/payment"));
+        assertEquals(1, appointments.count()); assertEquals(180000d, customerSession.getAttribute("price"));
+    }
+    @Test void managerInputsKeepIdentityServerOwnedAndRejectStringControlFields() throws Exception {
+        var created = mvc.perform(post("/maintain/api/groomers").session(session(manager)).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("gid", groomer.getGid(), "name", "New staff", "gender", "Nữ", "rank", 1))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        int id = json.readTree(created).path("data").path("gid").asInt();
+        assertNotEquals(groomer.getGid(), id); assertEquals("Nhân viên", groomers.findById(groomer.getGid()).orElseThrow().getName());
+        mvc.perform(put("/maintain/api/groomers/" + id).session(session(manager)).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("gid", groomer.getGid(), "name", "Edited staff", "gender", "Nữ", "rank", 2))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.gid").value(id));
+        var a = booking.create(customer, form(pet, bath));
+        mvc.perform(post("/maintain/api/appointments/" + a.get("aid") + "/status").session(session(manager)).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("status", "confirmed", "version", a.get("version").toString()))))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/maintain/api/appointments/" + a.get("aid") + "/assign").session(session(manager)).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("groomerId", groomer.getGid().toString(), "version", a.get("version")))))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/maintain/api/appointments/" + a.get("aid") + "/status").session(session(manager)).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("status", "confirmed", "version", a.get("version")))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("confirmed"));
+    }
+    @Test void sqlServiceFormPreservesWritablePackageFieldsAndIgnoresIdentityMetadata() throws Exception {
+        LocalDate today = LocalDate.now(ApiViews.ZONE);
+        Map<String, Object> input = new HashMap<>(Map.of("sid", bath.getSid(), "firebaseKey", "client-cannot-link",
+                "serviceName", "Package", "basicPrice", 420000, "serviceTime", 150, "category", "Spa", "active", false,
+                "discountPercent", 10, "packageItems", List.of(bath.getSid(), nails.getSid())));
+        input.put("promotionStart", today.toString()); input.put("promotionEnd", today.plusDays(2).toString());
+        String response = mvc.perform(post("/maintain/api/services").session(session(manager)).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(input))).andExpect(status().isOk()).andExpect(jsonPath("$.data.packageItems.length()").value(2))
+                .andExpect(jsonPath("$.data.active").value(false)).andExpect(jsonPath("$.data.discountPercent").value(10))
+                .andExpect(jsonPath("$.data.firebaseKey").isEmpty()).andReturn().getResponse().getContentAsString();
+        int id = json.readTree(response).path("data").path("sid").asInt(); assertNotEquals(bath.getSid(), id);
+        input.put("sid", bath.getSid()); input.put("serviceName", "Edited package"); input.put("basicPrice", 430000);
+        mvc.perform(put("/maintain/api/services/" + id).session(session(manager)).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(input))).andExpect(status().isOk()).andExpect(jsonPath("$.data.sid").value(id))
+                .andExpect(jsonPath("$.data.basicPrice").value(430000));
+        assertEquals(180000, services.findById(bath.getSid()).orElseThrow().getBasicPrice());
+    }
     @Test void timeWindowsFilterBeforePaginationAndNearestBookingUsesAscendingTime() throws Exception {
         Instant base = LocalDate.now(ApiViews.ZONE).plusDays(2).atTime(8, 0).atZone(ApiViews.ZONE).toInstant();
         List<Integer> expected = new ArrayList<>();

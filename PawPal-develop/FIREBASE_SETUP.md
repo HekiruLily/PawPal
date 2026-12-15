@@ -328,3 +328,11 @@ Backend đã qua 102 bài kiểm tra, frontend có 58 bài đạt, TypeScript v�
 Form đặt/sửa lịch dùng appointmentApi.availability → POST /Appointment/api/availability?date=... trả {quote, slots}. Cập nhật backend và frontend cùng nhau để có route này. Khi sửa giữ editingAid/version; khi đổi ngày, nhân viên, thú cưng hoặc revision dịch vụ thì tải lại một snapshot, bỏ kết quả cũ. Quote/slots riêng vẫn tương thích với client cũ. Giờ trống không giữ chỗ; lúc gửi server đọc lại dữ liệu và đối chiếu xung đột/giá/version.
 
 Không thay Firebase JS SDK, Rules, luồng thú cưng/dịch vụ hoặc cấu hình cloud. Backend có 108 bài kiểm tra, frontend 58 bài đạt, TypeScript/ESLint đạt; Rules Emulator 13 bài và Auth Emulator 9 tình huống đạt. Đã thử tranh lịch qua hai Spring process với MySQL online/Firebase thật và kiểm tra quyền/token thu hồi thật. Thu hồi manager QA, xóa thú cưng/guard thử, khôi phục nhân viên QA và hủy toàn bộ 8 lịch thử. Lượt này kiểm tra API cloud và tự động, chưa chạy lại giao diện Android. Số đo và giới hạn nằm trong backend/docs/VERIFICATION.md.
+
+## Giai đoạn 4 — 15/12/2026
+
+Không cần đổi Firebase, Rules, schema MySQL hoặc cài thêm thư viện. Giữ cấu hình Firebase của nhóm và khóa Admin nằm ngoài mã nguồn. Spring vẫn phục vụ các đường dẫn cũ dưới `/Appointment` và `/maintain`.
+
+Trong `src/hooks/`, `useGroomers(false)` tải nhân viên công khai cho Trang chủ và Đặt lịch. Các màn quản lý dùng danh sách có phân quyền. `useManagerStats` và `useReports` dùng kỳ `7`, `30`, `all`. `useUsers` tải khách hàng. Khi đổi tài khoản, quyền hoặc bộ lọc, hook bỏ qua kết quả cũ. CSV chỉ tải khi yêu cầu. Kiểu tham số điều hướng nằm ở `src/navigation/types.ts`.
+
+Các phần hiển thị tiến trình, ngày, giờ trống và biểu mẫu nhân viên nằm trong `src/components/`. Chọn ảnh vẫn do màn hình xử lý. Chưa kiểm tra tải ảnh lên Cloudinary do thiếu cấu hình. Xem [kết quả kiểm thử](../backend/docs/VERIFICATION.md).

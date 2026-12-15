@@ -1,0 +1,245 @@
+import React from 'react';
+import Renderer, { act } from 'react-test-renderer';
+import { Share } from 'react-native';
+import { useGroomers } from '../src/hooks/useGroomers';
+import { useManagerStats } from '../src/hooks/useManagerStats';
+import { useReports } from '../src/hooks/useReports';
+import { groomerApi } from '../src/api/groomerApi';
+import { managerApi, ReportPeriod, ReportSummary } from '../src/api/managerApi';
+jest.mock('@react-navigation/native', () => ({
+  useFocusEffect: (callback: () => void) =>
+    require('react').useEffect(callback, [callback]),
+}));
+let mockUid = 'alice';
+let mockRole = 'manager';
+const mockShowError = jest.fn();
+jest.mock('../src/context/AuthContext', () => ({
+  useAuth: () => ({ user: { uid: mockUid, role: mockRole } }),
+}));
+jest.mock('../src/context/ToastContext', () => ({
+  useToast: () => ({ showError: mockShowError }),
+}));
+jest.mock('../src/api/groomerApi', () => ({
+  groomerApi: {
+    list: jest.fn(),
+    listPublic: jest.fn(),
+    create: jest.fn(),
+    update: jest.fn(),
+    remove: jest.fn(),
+    setAccepting: jest.fn(),
+  },
+}));
+jest.mock('../src/api/managerApi', () => ({
+  managerApi: {
+    getDashboard: jest.fn(),
+    getReportSummary: jest.fn(),
+    getReportCsv: jest.fn(),
+  },
+}));
+const summary = (revenue: number) =>
+  ({
+    revenue,
+    totalAppointments: 1,
+    statusCounts: {},
+    serviceCounts: {},
+    daily: [],
+  } as ReportSummary);
+let staff: ReturnType<typeof useGroomers>;
+let stats: ReturnType<typeof useManagerStats>;
+let reports: ReturnType<typeof useReports>;
+function Staff({ manager = false }) {
+  staff = useGroomers(manager);
+  return null;
+}
+function Stats({ period = '7' }: { period?: ReportPeriod }) {
+  stats = useManagerStats(period);
+  return null;
+}
+function Reports({ period = '7' }: { period?: ReportPeriod }) {
+  reports = useReports(period);
+  return null;
+}
+beforeEach(() => {
+  jest.restoreAllMocks();
+  jest.clearAllMocks();
+  mockUid = 'alice';
+  mockRole = 'manager';
+  (groomerApi.list as jest.Mock)
+    .mockReset()
+    .mockResolvedValue([{ gid: 1, name: 'Manager staff' }]);
+  (groomerApi.listPublic as jest.Mock)
+    .mockReset()
+    .mockResolvedValue([{ gid: 2, name: 'Public staff' }]);
+  (managerApi.getDashboard as jest.Mock)
+    .mockReset()
+    .mockResolvedValue(summary(100));
+  (managerApi.getReportSummary as jest.Mock)
+    .mockReset()
+    .mockResolvedValue(summary(100));
+  (managerApi.getReportCsv as jest.Mock).mockReset();
+});
+test('public staff never uses manager reads or writes; switching scope loads manager data', async () => {
+  let tree: Renderer.ReactTestRenderer;
+  await act(async () => {
+    tree = Renderer.create(<Staff />);
+  });
+  expect(staff.items[0].gid).toBe(2);
+  expect(groomerApi.list).not.toHaveBeenCalled();
+  await expect(staff.create({ name: 'forbidden' })).rejects.toThrow('quản lý');
+  expect(groomerApi.create).not.toHaveBeenCalled();
+  await act(async () => tree!.update(<Staff manager />));
+  expect(staff.items[0].gid).toBe(1);
+  expect(groomerApi.list).toHaveBeenCalledTimes(1);
+  await act(() => tree!.unmount());
+});
+test('dashboard uses API periods and ignores late responses after account or role changes', async () => {
+  let resolveOld: (value: ReportSummary) => void;
+  (managerApi.getDashboard as jest.Mock).mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        resolveOld = resolve;
+      }),
+  );
+  let tree: Renderer.ReactTestRenderer;
+  await act(async () => {
+    tree = Renderer.create(<Stats />);
+  });
+  expect(managerApi.getDashboard).toHaveBeenCalledWith('7');
+  mockUid = 'bob';
+  await act(async () => tree!.update(<Stats period="30" />));
+  expect(managerApi.getDashboard).toHaveBeenLastCalledWith('30');
+  await act(async () => resolveOld!(summary(9999)));
+  expect(stats.data?.revenue).toBe(100);
+  mockRole = 'customer';
+  (managerApi.getDashboard as jest.Mock).mockRejectedValueOnce(
+    new Error('Cần quyền quản lý.'),
+  );
+  await act(async () => tree!.update(<Stats period="30" />));
+  expect(stats.data).toBeNull();
+  expect(stats.error).toContain('quản lý');
+  await act(() => tree!.unmount());
+});
+test('report CSV loads on demand and cannot display a previous period response', async () => {
+  let resolveOld: (value: string) => void;
+  (managerApi.getReportCsv as jest.Mock)
+    .mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          resolveOld = resolve;
+        }),
+    )
+    .mockResolvedValueOnce('all-period-csv');
+  let tree: Renderer.ReactTestRenderer;
+  await act(async () => {
+    tree = Renderer.create(<Reports />);
+  });
+  expect(managerApi.getReportCsv).not.toHaveBeenCalled();
+  let pending: Promise<void>;
+  await act(() => {
+    pending = reports.exportCsv(false);
+  });
+  await act(async () => tree!.update(<Reports period="all" />));
+  await act(async () => {
+    resolveOld!('old-csv');
+    await pending!;
+  });
+  expect(reports.csv).toBe('');
+  expect(reports.preview).toBe(false);
+  await act(async () => {
+    await reports.exportCsv(false);
+  });
+  expect(managerApi.getReportCsv).toHaveBeenLastCalledWith('all');
+  expect(reports.preview).toBe(true);
+  expect(reports.csv).toBe('all-period-csv');
+  await act(() => tree!.unmount());
+});
+test('a CSV pending across logout or role revocation never opens native sharing', async () => {
+  let resolveOld: (value: string) => void;
+  (managerApi.getReportCsv as jest.Mock).mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        resolveOld = resolve;
+      }),
+  );
+  const share = jest
+    .spyOn(Share, 'share')
+    .mockResolvedValue({ action: Share.sharedAction, activityType: '' });
+  let tree: Renderer.ReactTestRenderer;
+  await act(async () => {
+    tree = Renderer.create(<Reports />);
+  });
+  let pending: Promise<void>;
+  await act(() => {
+    pending = reports.exportCsv(true);
+  });
+  mockRole = 'customer';
+  await act(async () => tree!.update(<Reports />));
+  await act(async () => {
+    resolveOld!('private-old-csv');
+    await pending!;
+  });
+  expect(share).not.toHaveBeenCalled();
+  expect(reports.csv).toBe('');
+  await act(() => tree!.unmount());
+});
+test('unmounted dashboard hooks do not reload', async () => {
+  let tree: Renderer.ReactTestRenderer;
+  await act(async () => {
+    tree = Renderer.create(<Stats />);
+  });
+  await act(() => tree!.unmount());
+  const count = (managerApi.getDashboard as jest.Mock).mock.calls.length;
+  await act(async () => {
+    await stats.reload();
+  });
+  expect(managerApi.getDashboard).toHaveBeenCalledTimes(count);
+});
+
+test('CSV errors from an earlier focus/period cannot appear after returning to that period', async () => {
+  let rejectOld: (reason: Error) => void;
+  (managerApi.getReportCsv as jest.Mock).mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        rejectOld = reject;
+      }),
+  );
+  let tree: Renderer.ReactTestRenderer;
+  await act(async () => {
+    tree = Renderer.create(<Reports />);
+  });
+  let pending: Promise<void>;
+  await act(() => {
+    pending = reports.exportCsv(false);
+  });
+  await act(async () => tree!.update(<Reports period="30" />));
+  await act(async () => tree!.update(<Reports period="7" />));
+  await act(async () => {
+    rejectOld!(new Error('stale network failure'));
+    await pending!;
+  });
+  await act(() => tree!.unmount());
+  expect(mockShowError).not.toHaveBeenCalled();
+});
+test('two CSV taps before a render create one export request', async () => {
+  let resolveCsv: (text: string) => void;
+  const response = new Promise<string>(resolve => {
+    resolveCsv = resolve;
+  });
+  (managerApi.getReportCsv as jest.Mock).mockImplementation(() => response);
+  let tree: Renderer.ReactTestRenderer;
+  await act(async () => {
+    tree = Renderer.create(<Reports />);
+  });
+  let first: Promise<void>, second: Promise<void>;
+  await act(() => {
+    first = reports.exportCsv(false);
+    second = reports.exportCsv(false);
+  });
+  const calls = (managerApi.getReportCsv as jest.Mock).mock.calls.length;
+  await act(async () => {
+    resolveCsv!('csv');
+    await Promise.all([first!, second!]);
+  });
+  await act(() => tree!.unmount());
+  expect(calls).toBe(1);
+});

@@ -1,14 +1,11 @@
+import type { ManagerScreenProps } from '../navigation/types';
 import React, { useEffect, useState } from 'react';
 import { Alert, FlatList, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppointments } from '../hooks/useAppointments';
-import { useApiData } from '../hooks/useApiData';
-import { groomerApi } from '../api/groomerApi';
+import { useGroomers } from '../hooks/useGroomers';
 import type { Appointment, AppointmentStatus } from '../api/appointmentApi';
-import {
-  effectiveStatus,
-  statusLabels,
-} from '../utils/appointments';
+import { effectiveStatus, statusLabels } from '../utils/appointments';
 import { TopBar } from '../components/TopBar';
 import { SearchBar } from '../components/SearchBar';
 import { FormField } from '../components/FormField';
@@ -20,8 +17,10 @@ import { EmptyState } from '../components/EmptyState';
 import { ActionButton } from '../components/ActionButton';
 import { colors, ui } from '../theme';
 
-export function ManageAppointmentsScreen({ route }: { route: any }) {
-  const staff = useApiData(groomerApi.list);
+export function ManageAppointmentsScreen({
+  route,
+}: ManagerScreenProps<'Appointments'>) {
+  const staff = useGroomers();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState(
     route.params?.pending ? 'Chờ xác nhận' : 'Tất cả',

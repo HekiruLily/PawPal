@@ -1,8 +1,8 @@
+import type { RootScreenProps } from '../navigation/types';
 import React, { useState } from 'react';
 import { FlatList, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { managerApi } from '../api/managerApi';
-import { useApiData } from '../hooks/useApiData';
+import { useUsers } from '../hooks/useUsers';
 import { TopBar } from '../components/TopBar';
 import { SearchBar } from '../components/SearchBar';
 import { IconButton } from '../components/IconButton';
@@ -10,9 +10,9 @@ import { DataState } from '../components/DataState';
 import { EmptyState } from '../components/EmptyState';
 import { searchText } from '../utils/validators';
 import { ui } from '../theme';
-export function ManageUsersScreen({ navigation }: { navigation: any }) {
+export function ManageUsersScreen({ navigation }: RootScreenProps<'Users'>) {
   const [query, setQuery] = useState('');
-  const data = useApiData(managerApi.listUsers);
+  const data = useUsers();
   const rows = (data.data || []).filter(item =>
     searchText(
       `${item.name} ${item.username} ${item.email} ${item.phoneNumber}`,

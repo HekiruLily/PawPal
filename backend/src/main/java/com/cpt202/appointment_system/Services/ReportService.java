@@ -14,6 +14,15 @@ import com.cpt202.appointment_system.Repositories.AppointmentRepo;
 public class ReportService {
     private final AppointmentRepo appointments;
     public ReportService(AppointmentRepo appointments) { this.appointments = appointments; }
+    @org.springframework.beans.factory.annotation.Autowired private com.cpt202.appointment_system.Repositories.UserRepo users;
+    @org.springframework.beans.factory.annotation.Autowired private CatalogService catalog;
+    public Map<String, Object> dashboard(String period, boolean summary) {
+        Map<String, Object> result = report(period, null, null, summary);
+        result.put("customerCount", users.countByType(0));
+        result.put("petCount", catalog.petCount());
+        result.put("pendingAppointments", appointments.countCurrent("pending", java.sql.Timestamp.from(Instant.now())));
+        return result;
+    }
     public List<Appointment> rows(String period, LocalDate from, LocalDate to) {
         LocalDate today = LocalDate.now(ApiViews.ZONE);
         if (from == null && to == null) {
