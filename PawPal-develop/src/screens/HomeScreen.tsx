@@ -15,6 +15,7 @@ import { useAuth } from '../context/AuthContext';
 import { useServices } from '../hooks/useServices';
 import { useProfile } from '../hooks/useProfile';
 import { useAppointments } from '../hooks/useAppointments';
+import { GroomerAvatar } from '../components/GroomerAvatar';
 import { useGroomers } from '../hooks/useGroomers';
 import {
   effectiveStatus,
@@ -265,9 +266,11 @@ export function HomeScreen({ navigation }: CustomerScreenProps<'Home'>) {
           .filter(item => item.acceptingAppointments !== false)
           .map(item => (
             <View key={item.gid} style={[ui.card, ui.row, styles.person]}>
-              <View style={styles.initial}>
-                <Text style={styles.initialText}>{item.name.slice(0, 1)}</Text>
-              </View>
+              <GroomerAvatar
+                groomer={item}
+                size={40}
+                initials={item.name.slice(0, 1)}
+              />
               <View style={ui.grow}>
                 <Text style={ui.heading}>{item.name}</Text>
                 <Text style={ui.meta}>
@@ -393,13 +396,4 @@ const styles = StyleSheet.create({
   serviceName: { ...ui.heading, fontSize: 13, lineHeight: 18 },
   serviceMeta: { ...ui.meta, fontSize: 11, lineHeight: 16 },
   person: { borderRadius: 15, padding: 11 },
-  initial: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  initialText: { ...ui.heading, color: colors.tealDark },
 });

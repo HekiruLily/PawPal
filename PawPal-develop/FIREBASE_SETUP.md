@@ -1,6 +1,6 @@
 # Thiết lập phần Thú cưng và Dịch vụ
 
-Phần này dùng **React Native CLI + TypeScript**, Firebase JS SDK (`firebase/auth`, `firebase/database`) và Cloudinary unsigned upload theo `yc.docx`. Đã điền cấu hình Firebase project `pawpal-e40a5` và URL Realtime Database vùng Singapore từ Console của người dùng; Emulator đang tắt. Đã kiểm chứng đăng ký qua APK Pixel_7 với Email/Password trên Firebase thật và đọc lại hồ sơ chính chủ trong Realtime Database (25/11/2026). Cloudinary chưa được cấu hình. Không có tài khoản quản lý, danh sách thú cưng hoặc danh sách dịch vụ giả được đưa vào luồng chính.
+Phần này dùng **React Native CLI + TypeScript**, Firebase JS SDK (`firebase/auth`, `firebase/database`) và Cloudinary unsigned upload theo `yc.docx`. Đã điền cấu hình Firebase project `pawpal-e40a5` và URL Realtime Database vùng Singapore từ Console của người dùng; Emulator đang tắt. Đã kiểm chứng đăng ký qua APK Pixel_7 với Email/Password trên Firebase thật và đọc lại hồ sơ chính chủ trong Realtime Database (25/11/2026). Cấu hình Cloudinary dùng chung nằm ở `src/services/firebaseConfig.ts`. Không có tài khoản quản lý, danh sách thú cưng hoặc danh sách dịch vụ giả được đưa vào luồng chính.
 
 ## 1. Firebase của nhóm
 
@@ -53,6 +53,8 @@ petBookings/{uid}/{petId}/{bookingId} → true (dành cho module đặt lịch)
 Khách chỉ đọc/ghi `pets/{uid}` của mình. Người đã đăng nhập đọc được danh mục dịch vụ; giao diện khách chỉ hiển thị dịch vụ `active: true`. Chỉ manager sửa dịch vụ. Giá là số nguyên đồng từ 1 đến 999999999; thời lượng 5–600 phút; tuổi thú cưng là số nguyên 0–30. Ảnh có thể để trống. Manager tạm ngưng dịch vụ bằng Switch, không xóa cứng. `revision` và transaction phát hiện form cũ khi có người khác sửa cùng lúc.
 
 ## 3. Cloudinary
+
+Nhóm dùng chung Cloud name `uowipkpx`, preset `pawpal_unsigned` và thư mục `pawpal`. Không cần đăng ký lại khi chạy bản đã cấu hình. Nếu chuyển sang tài khoản khác, làm theo các bước sau.
 
 1. Tạo tài khoản Cloudinary, lấy **Cloud name** trong Dashboard.
 2. Trong Settings → Upload → Upload presets, tạo preset với **Signing mode: Unsigned**. Thiết lập giới hạn JPEG/PNG/WebP, dung lượng tối đa 5 MB và thư mục ảnh của nhóm theo tùy chọn preset hỗ trợ. Ứng dụng cũng kiểm tra định dạng/dung lượng trước khi tải.
@@ -336,3 +338,15 @@ Không cần đổi Firebase, Rules, schema MySQL hoặc cài thêm thư viện.
 Trong `src/hooks/`, `useGroomers(false)` tải nhân viên công khai cho Trang chủ và Đặt lịch. Các màn quản lý dùng danh sách có phân quyền. `useManagerStats` và `useReports` dùng kỳ `7`, `30`, `all`. `useUsers` tải khách hàng. Khi đổi tài khoản, quyền hoặc bộ lọc, hook bỏ qua kết quả cũ. CSV chỉ tải khi yêu cầu. Kiểu tham số điều hướng nằm ở `src/navigation/types.ts`.
 
 Các phần hiển thị tiến trình, ngày, giờ trống và biểu mẫu nhân viên nằm trong `src/components/`. Chọn ảnh vẫn do màn hình xử lý. Chưa kiểm tra tải ảnh lên Cloudinary do thiếu cấu hình. Xem [kết quả kiểm thử](../backend/docs/VERIFICATION.md).
+
+## Kiểm tra Cloudinary ngày 15/12/2026
+
+APK debug Pixel 7 chạy qua Metro đã chọn và tải ảnh PNG thử từ thư viện Android trong form thú cưng. Sau khi lưu, Firebase Realtime Database lưu đúng imageURL thuộc cloud của nhóm. Đọc lại URL qua HTTPS nhận HTTP 200 và image/png. Đã xóa hồ sơ QA và xác minh trên Firebase. Ảnh thử trên Cloudinary vẫn còn. Màn dịch vụ và nhân viên sử dụng chung hook, chưa kiểm tra chọn ảnh riêng trên hai màn đó. TypeScript, ESLint file cấu hình và 65 bài Jest đạt.
+
+### Kiểm tra ảnh dịch vụ và nhân viên trên Pixel 7
+
+Ngày 15/12/2026, ứng dụng đã tải ảnh PNG thử từ thư viện Android lên Cloudinary qua hai biểu mẫu quản lý. Dịch vụ thử được tạo ở trạng thái tạm ngưng. Đã đọc lại imageURL trên Firebase và image_url trong bảng groomer của MySQL online. Cả hai URL trả HTTP 200 và nội dung ảnh. Khi mở lại hai biểu mẫu, ảnh đã lưu xuất hiện.
+
+Danh sách nhân viên từng chỉ hiển thị chữ viết tắt. Danh sách và Trang chủ hiện dùng GroomerAvatar, giữ chữ viết tắt khi thiếu ảnh hoặc tải lỗi. Đã xác nhận ảnh trên danh sách quản lý Android. Chưa quan sát trực tiếp ảnh QA trên Trang chủ khách hàng. TypeScript, ESLint và 66 bài Jest đạt.
+
+Đã xóa bản ghi dịch vụ, nhân viên thử và thu hồi quyền quản lý QA. Ảnh thử vẫn còn trong thư mục Cloudinary. Preset và Cloud name là cấu hình công khai. Giới hạn 5 MB và định dạng ảnh được kiểm tra ở ứng dụng, chưa xác nhận giới hạn tương ứng phía nhà cung cấp.

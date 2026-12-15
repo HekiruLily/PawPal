@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, FlatList, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { GroomerAvatar } from '../components/GroomerAvatar';
 import { useGroomers } from '../hooks/useGroomers';
 import { useImageUpload } from '../hooks/useImageUpload';
 import { useToast } from '../context/ToastContext';
@@ -157,15 +158,15 @@ export function ManageGroomersScreen() {
         renderItem={({ item }) => (
           <View style={styles.card}>
             <View style={ui.row}>
-              <View style={styles.avatar}>
-                <Text style={styles.initial}>
-                  {item.name
-                    .split(' ')
-                    .map(part => part[0])
-                    .slice(-2)
-                    .join('')}
-                </Text>
-              </View>
+              <GroomerAvatar
+                groomer={item}
+                size={44}
+                initials={item.name
+                  .split(' ')
+                  .map(part => part[0])
+                  .slice(-2)
+                  .join('')}
+              />
               <View style={ui.grow}>
                 <Text style={ui.heading}>{item.name}</Text>
                 <Text style={ui.meta}>
@@ -274,15 +275,6 @@ export function ManageGroomersScreen() {
 }
 const styles = StyleSheet.create({
   card: { ...ui.card, borderRadius: 15, padding: 12 },
-  avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  initial: { ...ui.heading, color: colors.tealDark },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 5 },
   tag: {
     backgroundColor: colors.surface,

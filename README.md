@@ -31,7 +31,7 @@ MySQL của nhóm đã chuyển từ Docker sang server Enzonic chung. Backend v
 
 `PAWPAL_FIREBASE_BOOKING_SCOPE` đi kèm file `.env.mysql-online` phải giống nhau trên mọi backend cùng database. Launcher không tạo lại scope ở chế độ online. Docker cũ là bản dữ liệu độc lập, không tự đồng bộ các thay đổi cloud về máy.
 
-Không đưa `.env`, khóa Admin, dữ liệu database, build cache hoặc `node_modules` lên Git. Cloudinary unsigned preset chưa được cấu hình nên upload ảnh cần bổ sung trong cấu hình frontend trước khi thử. Cấu hình Firebase hiện tại trỏ cloud thật; thao tác app sẽ ảnh hưởng dữ liệu của project nhóm.
+Không đưa `.env`, khóa Admin, dữ liệu database, build cache hoặc `node_modules` lên Git. Frontend đã cấu hình Cloudinary unsigned upload dùng chung. Chỉ chọn ảnh được phép chia sẻ vì ứng dụng lưu đường dẫn ảnh công khai. Cấu hình Firebase hiện tại trỏ cloud thật; thao tác app sẽ ảnh hưởng dữ liệu của project nhóm.
 
 ## Kiểm tra
 

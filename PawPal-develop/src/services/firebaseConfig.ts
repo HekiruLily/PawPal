@@ -10,8 +10,8 @@ export const firebaseConfig = {
 };
 
 export const cloudinaryConfig = {
-  cloudName: '',
-  unsignedPreset: '',
+  cloudName: 'uowipkpx',
+  unsignedPreset: 'pawpal_unsigned',
 };
 
 // Android emulator uses 10.0.2.2; a physical phone needs the computer's LAN address.
