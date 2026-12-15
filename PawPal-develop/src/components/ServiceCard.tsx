@@ -22,6 +22,11 @@ const photos: Record<string, ImageSourcePropType> = {
   'Sức khỏe': require('../../assets/images/vet.jpg'),
   'Trọn gói': require('../../assets/images/bath.jpg'),
 };
+export function servicePhoto(item: Pick<ServiceItem, 'imageURL' | 'category'>) {
+  return item.imageURL
+    ? { uri: item.imageURL }
+    : photos[item.category] || photos['Tắm'];
+}
 export const ServiceCard = memo(function ServiceCardView({
   item,
   manager,
@@ -41,9 +46,7 @@ export const ServiceCard = memo(function ServiceCardView({
   detail?: boolean;
   onDetail?: () => void;
 }) {
-  const source = item.imageURL
-    ? { uri: item.imageURL }
-    : photos[item.category] || photos['Tắm'];
+  const source = servicePhoto(item);
   const price = servicePrice(item);
   if (manager) {
     return (

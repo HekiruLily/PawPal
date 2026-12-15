@@ -32,8 +32,15 @@ export function PeriodFilter({
 export function MetricGrid({ items }: { items: [string, string | number][] }) {
   return (
     <View style={styles.grid}>
-      {items.map(([label, value]) => (
-        <View key={label} style={styles.metric}>
+      {items.map(([label, value], index) => (
+        <View
+          key={label}
+          style={[
+            styles.metric,
+            index % 2 === 0 && styles.wide,
+            index === 0 && styles.first,
+          ]}
+        >
           <Text style={styles.label}>{label}</Text>
           <Text style={styles.value}>{value}</Text>
         </View>
@@ -119,29 +126,32 @@ export function ReportCharts({ data }: { data: ReportSummary }) {
   );
 }
 const styles = StyleSheet.create({
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  wide: { width: '54%' },
+  first: { backgroundColor: colors.surface },
   metric: {
-    width: '48.5%',
-    borderRadius: 15,
+    width: '43%',
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: colors.line,
     backgroundColor: colors.card,
-    padding: 12,
-    gap: 7,
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    gap: 4,
   },
   label: { ...ui.meta, fontSize: 11, flexShrink: 1 },
   value: { ...ui.heading, fontSize: 17 },
   card: { ...ui.card, borderRadius: 15, padding: 12 },
   count: { ...ui.body, fontSize: 12, fontFamily: fonts.extraBold },
-  bars: { gap: 10 },
+  bars: { gap: 8 },
   barRow: { gap: 5 },
   track: {
-    height: 7,
+    height: 5,
     borderRadius: 5,
     overflow: 'hidden',
     backgroundColor: colors.surface,
   },
-  fill: { height: 7, backgroundColor: colors.coral, borderRadius: 5 },
+  fill: { height: 5, backgroundColor: colors.teal, borderRadius: 5 },
   daily: { gap: 10, paddingTop: 9 },
   column: { width: 35, gap: 5, alignItems: 'center' },
   verticalTrack: {
@@ -153,7 +163,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   verticalFill: {
-    backgroundColor: colors.coral,
+    backgroundColor: colors.teal,
     width: '100%',
     borderRadius: 5,
   },

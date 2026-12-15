@@ -3,12 +3,12 @@ import {
   ActivityIndicator,
   Button,
   FlatList,
-  SafeAreaView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { managerApi } from '../api/managerApi';
 import { EmptyState } from '../components/EmptyState';
 import { TopBar } from '../components/TopBar';
@@ -53,7 +53,8 @@ export function FeedbackScreen({ navigation }: { navigation: any }) {
     <SafeAreaView style={styles.screen}>
       <TopBar
         title="Phản hồi bình luận"
-        right={
+        manager
+        left={
           <IconButton
             name="arrow-left"
             label="Quay lại tài khoản"
@@ -61,9 +62,8 @@ export function FeedbackScreen({ navigation }: { navigation: any }) {
           />
         }
       />
-      <Text style={styles.comment}>
-        Module phản hồi chưa được backend cung cấp. Nội dung này không thuộc
-        luồng demo Nắng Mật Ong.
+      <Text style={styles.notice}>
+        Cửa hàng chưa kết nối chức năng phản hồi với máy chủ.
       </Text>
       {loading ? (
         <ActivityIndicator color={colors.teal} />
@@ -113,6 +113,7 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
   },
   author: { fontWeight: '800', color: colors.ink },
+  notice: { paddingHorizontal: 15, marginTop: 13, color: colors.muted },
   comment: { marginVertical: spacing.sm, color: colors.muted },
   input: {
     minHeight: 70,

@@ -28,7 +28,7 @@ export function ReportsScreen({ navigation }: RootScreenProps<'Reports'>) {
       <TopBar
         title="Báo cáo"
         manager
-        right={
+        left={
           <IconButton
             name="arrow-left"
             label="Quay lại tài khoản"
@@ -36,7 +36,7 @@ export function ReportsScreen({ navigation }: RootScreenProps<'Reports'>) {
           />
         }
       />
-      <ScrollView contentContainerStyle={ui.content}>
+      <ScrollView contentContainerStyle={ui.managerContent}>
         <PeriodFilter value={period} onChange={setPeriod} />
         <Text style={ui.meta}>
           Thống kê theo ngày hẹn tại Việt Nam. Doanh thu chỉ tính lịch hoàn
@@ -64,8 +64,8 @@ export function ReportsScreen({ navigation }: RootScreenProps<'Reports'>) {
         />
         {data ? (
           <>
-            <View style={ui.card}>
-              <Text style={ui.heading}>Trạng thái lịch hẹn</Text>
+            <View style={ui.managerCard}>
+              <Text style={ui.heading}>Phân bố trạng thái</Text>
               <HorizontalBars
                 values={Object.entries(statusLabels).map(([key, label]) => [
                   label,
@@ -81,7 +81,7 @@ export function ReportsScreen({ navigation }: RootScreenProps<'Reports'>) {
               onPress={() => (preview ? setPreview(false) : exportCsv(false))}
             />
             {preview ? (
-              <View style={ui.card}>
+              <View style={ui.managerCard}>
                 <ScrollView horizontal>
                   <Text selectable style={ui.meta}>
                     {csv}

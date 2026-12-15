@@ -1,8 +1,10 @@
 import type { ManagerScreenProps } from '../navigation/types';
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import FontAwesome from 'react-native-vector-icons/FontAwesome';
+import Feather from 'react-native-vector-icons/Feather';
+import { AppointmentDetails } from '../components/AppointmentDetails';
+import { StatusPill } from '../components/StatusPill';
 import type { ReportPeriod } from '../api/managerApi';
 import { useManagerStats } from '../hooks/useManagerStats';
 import { useAppointments } from '../hooks/useAppointments';
@@ -17,7 +19,7 @@ import { TopBar } from '../components/TopBar';
 import { IconButton } from '../components/IconButton';
 import { ActionButton } from '../components/ActionButton';
 import { DataState } from '../components/DataState';
-import { EmptyState } from '../components/EmptyState';
+
 import {
   PeriodFilter,
   MetricGrid,
@@ -31,6 +33,13 @@ export function ManagerDashboardScreen({
   navigation,
 }: ManagerScreenProps<'Overview'>) {
   const [period, setPeriod] = useState<ReportPeriod>('7');
+  const [detail, setDetail] = useState<number | null>(null);
+  const openQueue = (pending: boolean, todayOnly = false) =>
+    navigation.navigate(ROUTES.APPOINTMENTS, {
+      pending,
+      today: todayOnly,
+      request: Date.now(),
+    });
   const data = useManagerStats(period);
   const appointments = useAppointments(true, { view: 'agenda', size: 10 });
   const report = data.data;
@@ -45,77 +54,83 @@ export function ManagerDashboardScreen({
     <SafeAreaView edges={['top']} style={ui.screen}>
       <TopBar
         title="Tổng quan"
+        brand
+        subtitle="Quản lý PawPal"
         manager
         right={
           <IconButton
             name="bell"
             label="Lịch hẹn cần xử lý"
             badge={report?.pendingAppointments}
-            onPress={() =>
-              navigation.navigate(ROUTES.APPOINTMENTS, {
-                pending: true,
-                request: Date.now(),
-              })
-            }
+            onPress={() => openQueue(true)}
           />
         }
       />
-      <ScrollView contentContainerStyle={styles.content}>
-        <View style={ui.row}>
-          <View style={styles.brand}>
-            <FontAwesome name="paw" size={19} color={colors.tealDark} />
-          </View>
-          <Text style={ui.meta}>Quản lý PawPal</Text>
-        </View>
+      <ScrollView contentContainerStyle={ui.managerContent}>
         <View style={styles.priority}>
-          <Text style={styles.date}>
-            Hôm nay · {storeDate().split('-').reverse().join('/')}
-          </Text>
-          <Text style={ui.title}>Lịch hẹn cần xử lý</Text>
           <View style={ui.row}>
-            <View style={styles.pending}>
-              <Text style={styles.pendingCount}>
-                {report?.pendingAppointments ?? '—'}
-              </Text>
-              <Text style={styles.pendingLabel}>Chờ xác nhận</Text>
+            <View style={styles.brand}>
+              <Feather name="calendar" size={19} color={colors.tealDark} />
             </View>
-            <View style={styles.today}>
-              <Text style={styles.todayCount}>
-                {report
-                  ? report.daily.find(day => day.date === storeDate())
-                      ?.appointments || 0
-                  : '—'}
+            <View style={ui.grow}>
+              <Text style={styles.date}>
+                {storeDate().split('-').reverse().join('/')}
               </Text>
-              <Text style={ui.meta}>Lịch hôm nay</Text>
+              <Text style={ui.heading}>Lịch hẹn cần xử lý</Text>
             </View>
           </View>
-          <ActionButton
-            title="Mở danh sách lịch hẹn"
-            size="small"
-            onPress={() =>
-              navigation.navigate(ROUTES.APPOINTMENTS, {
-                pending: false,
-                request: Date.now(),
-              })
-            }
-          />
+          <View style={styles.row}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Chờ xác nhận"
+              style={[styles.tile, styles.pending]}
+              onPress={() => openQueue(true)}
+            >
+              <View style={ui.grow}>
+                <Text style={[styles.count, styles.light]}>
+                  {report?.pendingAppointments ?? '—'}
+                </Text>
+                <Text style={[styles.label, styles.light]}>Chờ xác nhận</Text>
+              </View>
+              <Feather name="chevron-right" color={colors.on} size={17} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Lịch hôm nay"
+              style={styles.tile}
+              onPress={() => openQueue(false, true)}
+            >
+              <View style={ui.grow}>
+                <Text style={styles.count}>
+                  {report
+                    ? report.daily.find(day => day.date === storeDate())
+                        ?.appointments ?? 0
+                    : '—'}
+                </Text>
+                <Text style={styles.label}>Lịch hôm nay</Text>
+              </View>
+              <Feather name="chevron-right" size={17} color={colors.ink} />
+            </Pressable>
+          </View>
         </View>
-        <View style={ui.row}>
+        <View style={styles.row}>
           {(
             [
-              ['Dịch vụ', ROUTES.SERVICES],
-              ['Nhân viên', ROUTES.GROOMERS],
-              ['Báo cáo', ROUTES.REPORTS],
+              ['Dịch vụ', ROUTES.SERVICES, 'scissors'],
+              ['Nhân viên', ROUTES.GROOMERS, 'users'],
+              ['Báo cáo', ROUTES.REPORTS, 'bar-chart-2'],
             ] as const
-          ).map(([label, target]) => (
-            <View style={ui.grow} key={target}>
-              <ActionButton
-                title={label}
-                variant="secondary"
-                size="small"
-                onPress={() => navigation.navigate(target)}
-              />
-            </View>
+          ).map(([label, target, icon]) => (
+            <Pressable
+              key={label}
+              accessibilityRole="button"
+              accessibilityLabel={label}
+              style={styles.link}
+              onPress={() => navigation.navigate(target)}
+            >
+              <Feather name={icon} size={17} color={colors.tealDark} />
+              <Text style={styles.label}>{label}</Text>
+            </Pressable>
           ))}
         </View>
         <View style={ui.between}>
@@ -124,12 +139,7 @@ export function ManagerDashboardScreen({
             title="Xem tất cả ›"
             variant="text"
             size="small"
-            onPress={() =>
-              navigation.navigate(ROUTES.APPOINTMENTS, {
-                pending: false,
-                request: Date.now(),
-              })
-            }
+            onPress={() => openQueue(false)}
           />
         </View>
         <DataState
@@ -138,21 +148,28 @@ export function ManagerDashboardScreen({
           onRetry={appointments.reload}
         />
         {today.map(item => (
-          <View key={item.aid} style={[styles.compact, ui.row]}>
-            <Text numberOfLines={1} style={styles.time}>
-              {timeLabel(item.startTime)}
-            </Text>
+          <Pressable
+            key={item.aid}
+            accessibilityRole="button"
+            style={styles.compact}
+            onPress={() => setDetail(item.aid)}
+          >
+            <Text style={styles.time}>{timeLabel(item.startTime)}</Text>
             <View style={ui.grow}>
-              <Text style={ui.heading}>{item.petName}</Text>
-              <Text style={ui.meta}>{appointmentServices(item)}</Text>
-              <Text style={ui.meta}>{item.groomerName}</Text>
+              <Text style={styles.pet}>{item.petName}</Text>
+              <Text style={styles.summary}>
+                {appointmentServices(item)} · {item.groomerName}
+              </Text>
             </View>
-          </View>
+            <StatusPill status={effectiveStatus(item)} />
+          </Pressable>
         ))}
         {!appointments.loading && !appointments.error && !today.length ? (
-          <EmptyState message="Chưa có lịch hẹn hôm nay." />
+          <View style={ui.managerCard}>
+            <Text style={ui.meta}>Hôm nay chưa có lịch hẹn.</Text>
+          </View>
         ) : null}
-        <Text style={ui.heading}>Hoạt động cửa hàng</Text>
+        <Text style={ui.heading}>Thống kê</Text>
         <PeriodFilter value={period} onChange={setPeriod} />
         <DataState
           loading={data.loading}
@@ -162,51 +179,77 @@ export function ManagerDashboardScreen({
         <MetricGrid
           items={[
             [
-              'Doanh thu hoàn thành',
+              'Doanh thu trong kỳ',
               report ? formatCurrency(report.revenue) : '—',
             ],
-            ['Lịch hoàn thành', report?.statusCounts.completed ?? '—'],
-            ['Khách đã đồng bộ', report?.customerCount ?? '—'],
-            ['Thú cưng đã đồng bộ', report?.petCount ?? '—'],
+            ['Hoàn thành trong kỳ', report?.statusCounts.completed ?? '—'],
+            ['Khách hàng', report?.customerCount ?? '—'],
+            ['Thú cưng', report?.petCount ?? '—'],
           ]}
         />
+        <Text style={ui.meta}>Doanh thu tính theo các lịch đã hoàn thành.</Text>
         {report ? <ReportCharts data={report} /> : null}
       </ScrollView>
+      <AppointmentDetails
+        item={today.find(item => item.aid === detail) ?? null}
+        onClose={() => setDetail(null)}
+      />
     </SafeAreaView>
   );
 }
 const styles = StyleSheet.create({
-  content: { ...ui.content, padding: 15, gap: 10 },
   brand: {
-    width: 31,
-    height: 31,
+    width: 36,
+    height: 36,
     borderRadius: 11,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.card,
     alignItems: 'center',
     justifyContent: 'center',
   },
   priority: {
-    borderRadius: 20,
-    padding: 15,
-    gap: 12,
-    backgroundColor: '#FFE28B',
+    borderRadius: 19,
+    borderWidth: 1,
+    borderColor: '#EDC466',
+    padding: 13,
+    gap: 10,
+    backgroundColor: colors.hero,
+    experimental_backgroundImage: colors.heroGradient,
   },
-  date: { ...ui.meta, fontSize: 11 },
-  pending: {
+  date: { ...ui.meta, fontSize: 12, color: colors.heroInk },
+  row: { flexDirection: 'row', gap: 7 },
+  tile: {
+    flexDirection: 'row',
+    alignItems: 'center',
     flex: 1,
-    backgroundColor: colors.button,
-    borderRadius: 13,
-    padding: 12,
+    borderRadius: 12,
+    padding: 9,
+    minHeight: 65,
+    backgroundColor: '#FFF9E9',
   },
-  pendingCount: { fontFamily: fonts.extraBold, fontSize: 29, color: colors.on },
-  pendingLabel: { ...ui.meta, color: colors.on, fontSize: 11 },
-  today: {
+  pending: { backgroundColor: colors.button },
+  light: { color: colors.on },
+  count: { ...ui.heading, fontSize: 22, lineHeight: 25 },
+  label: { fontFamily: fonts.bold, fontSize: 11, color: colors.ink },
+  link: {
     flex: 1,
-    borderRadius: 13,
-    padding: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    minHeight: 52,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.line,
     backgroundColor: colors.card,
   },
-  todayCount: { ...ui.heading, fontSize: 29, lineHeight: 35 },
-  compact: { ...ui.card, borderRadius: 15, padding: 11 },
-  time: { ...ui.heading, color: colors.tealDark, flexShrink: 0 },
+  compact: {
+    ...ui.managerCard,
+    ...ui.row,
+    borderRadius: 12,
+    padding: 7,
+    minHeight: 54,
+    gap: 6,
+  },
+  time: { ...ui.heading, color: colors.tealDark, fontSize: 12 },
+  pet: { ...ui.heading, fontSize: 12 },
+  summary: { ...ui.meta, fontSize: 10, lineHeight: 14 },
 });

@@ -2,6 +2,7 @@ import type { CustomerScreenProps } from '../navigation/types';
 import React from 'react';
 import {
   Image,
+  useWindowDimensions,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -24,6 +25,9 @@ import {
   appointmentServices,
 } from '../utils/appointments';
 import { formatCurrency, servicePrice } from '../utils/currency';
+import { AppointmentDetails } from '../components/AppointmentDetails';
+import { servicePhoto } from '../components/ServiceCard';
+import { StatusPill } from '../components/StatusPill';
 import { TopBar } from '../components/TopBar';
 import { IconButton } from '../components/IconButton';
 import { ActionButton } from '../components/ActionButton';
@@ -34,6 +38,9 @@ import { colors, ui } from '../theme';
 import { fonts } from '../theme/typography';
 
 export function HomeScreen({ navigation }: CustomerScreenProps<'Home'>) {
+  const { width } = useWindowDimensions();
+  const compact = width <= 360;
+  const [detail, setDetail] = React.useState<number | null>(null);
   const { user } = useAuth();
   const profile = useProfile();
   const services = useServices();
@@ -60,6 +67,7 @@ export function HomeScreen({ navigation }: CustomerScreenProps<'Home'>) {
     <SafeAreaView edges={['top']} style={ui.screen}>
       <TopBar
         title="PawPal"
+        brand
         right={
           <View style={ui.row}>
             <IconButton
@@ -67,11 +75,22 @@ export function HomeScreen({ navigation }: CustomerScreenProps<'Home'>) {
               label="Thông báo lịch hẹn"
               onPress={() => navigation.navigate(ROUTES.NOTIFICATIONS)}
             />
-            <IconButton
-              name="user"
-              label="Hồ sơ của tôi"
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Hồ sơ của tôi"
+              style={styles.profile}
               onPress={() => navigation.navigate(ROUTES.PROFILE)}
-            />
+            >
+              <Text style={styles.profileText}>
+                {(profile.profile?.name || user?.name || 'P')
+                  .trim()
+                  .split(/\s+/)
+                  .slice(-2)
+                  .map(part => part[0])
+                  .join('')
+                  .toUpperCase()}
+              </Text>
+            </Pressable>
           </View>
         }
       />
@@ -79,9 +98,22 @@ export function HomeScreen({ navigation }: CustomerScreenProps<'Home'>) {
         <View style={styles.hero}>
           <View style={styles.copy}>
             <Text style={styles.greeting}>Chào {name}!</Text>
-            <Text style={styles.headline}>Chăm sóc{'\n'}bé cưng</Text>
+            <Text
+              style={[
+                styles.headline,
+                {
+                  fontSize: Math.max(25, Math.min(36, width * 0.08)),
+                  lineHeight: Math.ceil(
+                    Math.max(25, Math.min(36, width * 0.08)) * 1.06,
+                  ),
+                },
+              ]}
+            >
+              Chăm sóc{'\n'}bé cưng
+            </Text>
             <ActionButton
               title="Đặt lịch"
+              icon="calendar"
               size="small"
               onPress={() => book()}
             />
@@ -149,17 +181,19 @@ export function HomeScreen({ navigation }: CustomerScreenProps<'Home'>) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Xem lịch sắp tới"
-            onPress={() =>
-              navigation.navigate(ROUTES.APPOINTMENTS, {
-                history: false,
-                request: Date.now(),
-              })
-            }
-            style={[ui.card, ui.row]}
+            onPress={() => setDetail(next.aid)}
+            style={styles.next}
           >
             <View style={styles.dayTile}>
               <Text style={styles.month}>
-                {dateLabel(next.startTime).slice(3, 5)}
+                {
+                  ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][
+                    new Date(
+                      next.startTime.slice(0, 10) + 'T00:00:00Z',
+                    ).getUTCDay()
+                  ]
+                }{' '}
+                · T{Number(dateLabel(next.startTime).slice(3, 5))}
               </Text>
               <Text style={styles.day}>
                 {dateLabel(next.startTime).slice(0, 2)}
@@ -169,15 +203,23 @@ export function HomeScreen({ navigation }: CustomerScreenProps<'Home'>) {
               <Text style={ui.heading}>
                 {next.petName} · {timeLabel(next.startTime)}
               </Text>
-              <Text style={ui.meta}>{appointmentServices(next)}</Text>
+              <Text style={styles.serviceMeta}>
+                {appointmentServices(next)}
+              </Text>
+              <StatusPill status={effectiveStatus(next)} />
             </View>
             <Feather name="chevron-right" size={20} color={colors.ink} />
           </Pressable>
         ) : !appointments.loading && !appointments.error ? (
-          <EmptyState
-            title="Chưa có lịch sắp tới"
-            message="Lịch mới sẽ hiện tại đây."
-          />
+          <View style={styles.next}>
+            <View style={styles.dayTile}>
+              <Feather name="calendar" size={20} color={colors.tealDark} />
+            </View>
+            <View style={ui.grow}>
+              <Text style={styles.smallTitle}>Chưa có lịch sắp tới</Text>
+              <Text style={styles.serviceMeta}>Lịch mới sẽ hiện tại đây.</Text>
+            </View>
+          </View>
         ) : null}
         {offer ? (
           <View style={styles.offer}>
@@ -229,15 +271,7 @@ export function HomeScreen({ navigation }: CustomerScreenProps<'Home'>) {
                 style={styles.service}
               >
                 <Image
-                  source={
-                    item.imageURL
-                      ? { uri: item.imageURL }
-                      : item.category === 'Cắt tỉa'
-                      ? require('../../assets/images/haircut.jpg')
-                      : item.category === 'Spa'
-                      ? require('../../assets/images/spa.jpg')
-                      : require('../../assets/images/bath.jpg')
-                  }
+                  source={servicePhoto(item)}
                   style={styles.servicePhoto}
                 />
                 <View style={styles.serviceCopy}>
@@ -265,23 +299,52 @@ export function HomeScreen({ navigation }: CustomerScreenProps<'Home'>) {
         {(team.data || [])
           .filter(item => item.acceptingAppointments !== false)
           .map(item => (
-            <View key={item.gid} style={[ui.card, ui.row, styles.person]}>
+            <View
+              key={item.gid}
+              style={[
+                ui.card,
+                ui.row,
+                styles.person,
+                compact && styles.smallPerson,
+              ]}
+            >
               <GroomerAvatar
                 groomer={item}
-                size={40}
-                initials={item.name.slice(0, 1)}
+                size={compact ? 32 : 38}
+                initials={item.name
+                  .trim()
+                  .split(/\s+/)
+                  .slice(-2)
+                  .map(part => part[0])
+                  .join('')
+                  .toUpperCase()}
               />
               <View style={ui.grow}>
-                <Text style={ui.heading}>{item.name}</Text>
+                <Text style={styles.smallTitle}>{item.name}</Text>
                 <Text style={ui.meta}>
                   {item.title || 'Chăm sóc thú cưng'} ·{' '}
                   {item.experienceYears || 0} năm
                 </Text>
-                <Text style={styles.serviceMeta}>{item.specialties}</Text>
+                {!!item.specialties && (
+                  <View style={styles.tags}>
+                    {item.specialties
+                      .split(/[,;]+/)
+                      .map(t => t.trim())
+                      .filter(Boolean)
+                      .map((tag, i) => (
+                        <Text key={tag + i} style={styles.tag}>
+                          {tag}
+                        </Text>
+                      ))}
+                  </View>
+                )}
               </View>
               <ActionButton
                 title="Chọn"
-                variant="secondary"
+                accessibilityLabel={`Đặt lịch với ${item.name}`}
+                variant="soft"
+                style={styles.choose}
+                textStyle={styles.chooseText}
                 size="small"
                 onPress={() => book(undefined, item.gid)}
               />
@@ -291,14 +354,19 @@ export function HomeScreen({ navigation }: CustomerScreenProps<'Home'>) {
           <EmptyState message="Chưa có nhân viên nhận lịch." />
         ) : null}
       </ScrollView>
+      <AppointmentDetails
+        item={next && next.aid === detail ? next : null}
+        onClose={() => setDetail(null)}
+      />
     </SafeAreaView>
   );
 }
 const styles = StyleSheet.create({
   content: { ...ui.content, paddingHorizontal: 17, paddingTop: 15, gap: 9 },
   hero: {
-    minHeight: 218,
-    backgroundColor: '#FFE28B',
+    minHeight: 190,
+    backgroundColor: colors.hero,
+    experimental_backgroundImage: colors.heroGradient,
     borderRadius: 23,
     flexDirection: 'row',
     overflow: 'hidden',
@@ -311,13 +379,13 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: 10,
   },
-  greeting: { fontSize: 12, color: '#422819', fontFamily: fonts.semibold },
+  greeting: { fontSize: 12, color: colors.heroInk, fontFamily: fonts.semibold },
   headline: {
     fontFamily: 'NotoSerifDisplay-Regular',
     fontSize: 34,
     lineHeight: 38,
     letterSpacing: -1.8,
-    color: '#422819',
+    color: colors.heroInk,
     marginBottom: 4,
   },
   heroPhoto: {
@@ -328,7 +396,8 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 95,
     borderBottomLeftRadius: 15,
     borderBottomRightRadius: 15,
-    height: 198,
+    height: 170,
+    alignSelf: 'center',
   },
   shortcuts: {
     ...ui.row,
@@ -359,15 +428,15 @@ const styles = StyleSheet.create({
   firstIcon: { backgroundColor: colors.tealLight },
   shortLabel: { fontSize: 11, color: colors.ink, fontFamily: fonts.semibold },
   dayTile: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.tealLight,
     width: 48,
-    minHeight: 54,
+    minHeight: 57,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  month: { ...ui.meta, fontSize: 10 },
-  day: { ...ui.heading, fontSize: 23, lineHeight: 27 },
+  month: { ...ui.meta, color: colors.tealDark, fontSize: 10 },
+  day: { ...ui.heading, color: colors.tealDark, fontSize: 23, lineHeight: 27 },
   offer: {
     ...ui.row,
     borderRadius: 17,
@@ -395,5 +464,39 @@ const styles = StyleSheet.create({
   serviceCopy: { padding: 10, gap: 5 },
   serviceName: { ...ui.heading, fontSize: 13, lineHeight: 18 },
   serviceMeta: { ...ui.meta, fontSize: 11, lineHeight: 16 },
-  person: { borderRadius: 15, padding: 11 },
+  person: { borderRadius: 14, padding: 9, gap: 9 },
+  smallPerson: { padding: 8, gap: 6 },
+  profile: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.surface,
+    borderColor: colors.line,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  profileText: { ...ui.heading, fontSize: 12, color: colors.tealDark },
+  next: {
+    ...ui.card,
+    ...ui.row,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    minHeight: 82,
+  },
+  smallTitle: { ...ui.heading, fontSize: 14 },
+  tags: { ...ui.wrap, gap: 4, marginTop: 4 },
+  tag: {
+    ...ui.meta,
+    fontSize: 10,
+    lineHeight: 14,
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: 8,
+    borderColor: colors.line,
+    borderWidth: 1,
+    backgroundColor: colors.surface,
+  },
+  choose: { paddingHorizontal: 9 },
+  chooseText: { fontSize: 12 },
 });

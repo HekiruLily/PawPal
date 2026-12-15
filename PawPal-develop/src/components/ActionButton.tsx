@@ -17,7 +17,7 @@ type Props = {
   onPress: () => void;
   disabled?: boolean;
   loading?: boolean;
-  variant?: 'primary' | 'secondary' | 'danger' | 'text';
+  variant?: 'primary' | 'secondary' | 'soft' | 'danger' | 'text';
   icon?: string;
   size?: 'regular' | 'small';
   accessibilityLabel?: string;
@@ -37,7 +37,11 @@ export function ActionButton({
   textStyle,
 }: Props) {
   const textColor =
-    variant === 'primary' || variant === 'danger' ? colors.on : colors.tealDark;
+    disabled || loading
+      ? colors.muted
+      : variant === 'primary' || variant === 'danger'
+      ? colors.on
+      : colors.tealDark;
   return (
     <Pressable
       accessibilityRole="button"
@@ -53,7 +57,7 @@ export function ActionButton({
         styles[variant],
         size === 'small' && styles.small,
         pressed && ui.pressed,
-        (disabled || loading) && ui.disabled,
+        (disabled || loading) && styles.disabled,
         style,
       ]}
     >
@@ -90,6 +94,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
   },
+  disabled: {
+    backgroundColor: colors.surface,
+    borderColor: colors.line,
+    borderWidth: 1,
+  },
+  soft: { backgroundColor: colors.tealLight },
   primary: { backgroundColor: colors.button },
   secondary: {
     borderWidth: 1,

@@ -123,7 +123,7 @@ export function ManageGroomersScreen() {
           ),
         )}
         keyExtractor={item => String(item.gid)}
-        contentContainerStyle={ui.content}
+        contentContainerStyle={ui.managerContent}
         refreshing={data.loading}
         onRefresh={data.reload}
         ListHeaderComponent={

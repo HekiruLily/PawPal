@@ -16,7 +16,7 @@ export function BookingTimeSlots({
   return (
     <>
       <Text style={ui.heading}>Giờ còn trống</Text>
-      <View style={ui.wrap}>
+      <View style={styles.grid}>
         {slots
           .filter(
             (value, index, list) =>
@@ -36,7 +36,14 @@ export function BookingTimeSlots({
               ]}
               onPress={() => onSelect(value)}
             >
-              <Text style={styles.price}>{timeLabel(value.startTime)}</Text>
+              <Text
+                style={[
+                  styles.price,
+                  selected?.startTime === value.startTime && styles.on,
+                ]}
+              >
+                {timeLabel(value.startTime)}
+              </Text>
             </Pressable>
           ))}
       </View>
@@ -44,8 +51,15 @@ export function BookingTimeSlots({
   );
 }
 const styles = StyleSheet.create({
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 10,
+  },
+  on: { color: colors.on },
   time: {
-    minWidth: 72,
+    width: '31.5%',
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
@@ -54,6 +68,6 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
     backgroundColor: colors.card,
   },
-  selected: { borderColor: colors.tealDark, backgroundColor: colors.tealLight },
+  selected: { borderColor: colors.button, backgroundColor: colors.button },
   price: { ...ui.body, fontSize: 13, fontFamily: fonts.bold },
 });

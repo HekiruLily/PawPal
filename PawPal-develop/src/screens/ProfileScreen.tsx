@@ -29,9 +29,13 @@ export function ProfileScreen({ navigation }: { navigation: any }) {
   return (
     <SafeAreaView edges={['top', 'bottom']} style={ui.screen}>
       <TopBar
-        title="Hồ sơ của tôi"
-        right={
-          <IconButton name="x" label="Đóng hồ sơ" onPress={navigation.goBack} />
+        title="Hồ sơ"
+        left={
+          <IconButton
+            name="arrow-left"
+            label="Đóng hồ sơ"
+            onPress={navigation.goBack}
+          />
         }
       />
       <ScrollView
@@ -54,38 +58,40 @@ export function ProfileScreen({ navigation }: { navigation: any }) {
           error={data.error}
           onRetry={data.retry}
         />
-        <FormField
-          label="Họ tên"
-          value={draft.name}
-          maxLength={60}
-          editable={!data.busy && !!data.profile}
-          onChangeText={name => setDraft(value => ({ ...value, name }))}
-        />
-        <FormField
-          label="Số điện thoại"
-          value={draft.phoneNumber}
-          maxLength={20}
-          keyboardType="phone-pad"
-          editable={!data.busy && !!data.profile}
-          onChangeText={phoneNumber =>
-            setDraft(value => ({ ...value, phoneNumber }))
-          }
-        />
-        <FormField
-          label="Địa chỉ"
-          value={draft.address}
-          maxLength={160}
-          editable={!data.busy && !!data.profile}
-          onChangeText={address => setDraft(value => ({ ...value, address }))}
-        />
-        <ActionButton
-          title="Lưu thay đổi"
-          loading={data.busy}
-          disabled={!data.profile}
-          onPress={async () => {
-            if (await data.save(draft)) showSuccess('Đã lưu hồ sơ.');
-          }}
-        />
+        <View style={ui.card}>
+          <FormField
+            label="Họ và tên"
+            value={draft.name}
+            maxLength={60}
+            editable={!data.busy && !!data.profile}
+            onChangeText={name => setDraft(value => ({ ...value, name }))}
+          />
+          <FormField
+            label="Số điện thoại"
+            value={draft.phoneNumber}
+            maxLength={20}
+            keyboardType="phone-pad"
+            editable={!data.busy && !!data.profile}
+            onChangeText={phoneNumber =>
+              setDraft(value => ({ ...value, phoneNumber }))
+            }
+          />
+          <FormField
+            label="Địa chỉ"
+            value={draft.address}
+            maxLength={160}
+            editable={!data.busy && !!data.profile}
+            onChangeText={address => setDraft(value => ({ ...value, address }))}
+          />
+          <ActionButton
+            title="Lưu thay đổi"
+            loading={data.busy}
+            disabled={!data.profile}
+            onPress={async () => {
+              if (await data.save(draft)) showSuccess('Đã lưu hồ sơ.');
+            }}
+          />
+        </View>
         <ActionButton
           title="Xem giới thiệu"
           variant="secondary"
@@ -108,7 +114,7 @@ const styles = StyleSheet.create({
     width: 60,
     height: 60,
     borderRadius: 30,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.tealLight,
     alignItems: 'center',
     justifyContent: 'center',
   },

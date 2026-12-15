@@ -25,6 +25,7 @@ import {
   validBookingDate,
 } from '../utils/appointments';
 import { formatCurrency, servicePrice } from '../utils/currency';
+import { servicePhoto } from '../components/ServiceCard';
 import { TopBar } from '../components/TopBar';
 import { IconButton } from '../components/IconButton';
 import { ActionButton } from '../components/ActionButton';
@@ -115,6 +116,7 @@ export function BookingScreen({
   const chosenStaff = (staff.data || []).find(
     item => item.gid === (booking.slot?.groomerId || groomerId),
   );
+  const preferred = staff.data?.find(item => item.gid === groomerId);
   function toggle(id: string) {
     setSelectionError('');
     const next = ids.includes(id)
@@ -143,20 +145,24 @@ export function BookingScreen({
     <SafeAreaView edges={['top', 'bottom']} style={ui.screen}>
       <TopBar
         title={edit ? 'Sửa lịch hẹn' : 'Đặt lịch'}
-        right={
+        left={
           <IconButton
-            name="x"
-            label="Đóng đặt lịch"
-            onPress={() => navigation.navigate(ROUTES.HOME)}
+            name="arrow-left"
+            label={step ? 'Quay lại' : 'Đóng đặt lịch'}
+            onPress={() => {
+              if (!booking.busy)
+                step ? setStep(step - 1) : navigation.navigate(ROUTES.HOME);
+            }}
           />
         }
       />
       <ScrollView
+        key={step}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content}
       >
         <BookingProgress step={step} />
-        <Text accessibilityRole="header" style={ui.title}>
+        <Text accessibilityRole="header" style={styles.heading}>
           {titles[step]}
         </Text>
         {step === 0 ? (
@@ -232,6 +238,18 @@ export function BookingScreen({
               />
             ) : null}
             {conflict ? <Text style={ui.error}>{conflict}</Text> : null}
+            {preferred && (
+              <View style={styles.preferred}>
+                <Feather name="users" color={colors.tealDark} size={16} />
+                <Text style={[ui.grow, ui.label]}>{preferred.name}</Text>
+                <ActionButton
+                  title="Đổi nhân viên"
+                  variant="secondary"
+                  size="small"
+                  onPress={() => setGroomerId(undefined)}
+                />
+              </View>
+            )}
             {services.allItems.map(item => (
               <Pressable
                 key={item.id}
@@ -248,9 +266,9 @@ export function BookingScreen({
                   size={22}
                   color={colors.tealDark}
                 />
+                <Image source={servicePhoto(item)} style={styles.petPhoto} />
                 <View style={ui.grow}>
                   <Text style={ui.heading}>{item.name}</Text>
-                  <Text style={ui.meta}>{item.description}</Text>
                   <Text style={styles.price}>
                     {formatCurrency(servicePrice(item).total)} · {item.duration}{' '}
                     phút
@@ -410,44 +428,36 @@ export function BookingScreen({
         ) : null}
       </ScrollView>
       <View style={styles.footer}>
-        <View style={ui.between}>
-          <Text style={styles.total}>{formatCurrency(amount)}</Text>
-          <Text style={ui.meta}>{duration} phút</Text>
-        </View>
-        <View style={ui.row}>
-          <ActionButton
-            title="Quay lại"
-            variant="secondary"
-            disabled={booking.busy}
-            onPress={() =>
-              step ? setStep(step - 1) : navigation.navigate(ROUTES.HOME)
-            }
-          />
-          <View style={ui.grow}>
-            <ActionButton
-              title={
-                step === 3
-                  ? edit
-                    ? 'Lưu thay đổi'
-                    : 'Gửi yêu cầu'
-                  : 'Tiếp tục'
-              }
-              loading={booking.busy}
-              disabled={!canNext}
-              onPress={async () => {
-                if (step < 3) setStep(step + 1);
-                else {
-                  const result = await booking.submit(edit);
-                  if (result)
-                    navigation.navigate(ROUTES.BOOKING_SUCCESS, {
-                      appointment: result,
-                      edited: !!edit,
-                    });
-                }
-              }}
-            />
+        {amount > 0 && (
+          <View style={ui.between}>
+            <Text style={ui.meta}>Tạm tính · {duration} phút</Text>
+            <Text style={styles.total}>{formatCurrency(amount)}</Text>
           </View>
-        </View>
+        )}
+        <ActionButton
+          title={
+            step === 3
+              ? edit
+                ? 'Lưu thay đổi'
+                : 'Gửi yêu cầu đặt lịch'
+              : step === 2
+              ? 'Kiểm tra lịch hẹn'
+              : 'Tiếp tục'
+          }
+          loading={booking.busy}
+          disabled={!canNext}
+          onPress={async () => {
+            if (step < 3) setStep(step + 1);
+            else {
+              const result = await booking.submit(edit);
+              if (result)
+                navigation.navigate(ROUTES.BOOKING_SUCCESS, {
+                  appointment: result,
+                  edited: !!edit,
+                });
+            }
+          }}
+        />
       </View>
       <BottomSheetModal
         title="Thêm thú cưng"
@@ -473,17 +483,25 @@ export function BookingScreen({
   );
 }
 const styles = StyleSheet.create({
-  content: { ...ui.content, gap: 12 },
+  heading: { ...ui.title, fontSize: 25, lineHeight: 29, letterSpacing: -1.35 },
+  content: { ...ui.content, paddingTop: 13, gap: 12 },
   option: {
     ...ui.row,
     borderWidth: 1,
     borderColor: colors.line,
-    borderRadius: 15,
+    borderRadius: 20,
     padding: 12,
     backgroundColor: colors.card,
   },
   selected: { borderColor: colors.tealDark, backgroundColor: colors.tealLight },
-  petPhoto: { width: 54, height: 54, borderRadius: 12 },
+  preferred: {
+    ...ui.card,
+    ...ui.row,
+    padding: 8,
+    backgroundColor: colors.surface,
+    borderRadius: 12,
+  },
+  petPhoto: { width: 56, height: 56, borderRadius: 12 },
   price: { ...ui.body, fontSize: 13, fontFamily: fonts.bold },
   footer: {
     borderTopWidth: 1,
@@ -493,7 +511,7 @@ const styles = StyleSheet.create({
     gap: 10,
     backgroundColor: colors.nav,
   },
-  total: { ...ui.heading, fontSize: 20, lineHeight: 25 },
+  total: { ...ui.heading, fontSize: 16, lineHeight: 21 },
   reviewRow: { ...ui.row, alignItems: 'flex-start' },
   reviewLabel: { ...ui.meta, width: 87 },
   reviewValue: { ...ui.body, flex: 1, textAlign: 'right' },

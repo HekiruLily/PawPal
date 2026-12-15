@@ -53,7 +53,7 @@ export function BottomSheetModal({
       Animated.timing(scrim, {
         toValue: visible ? 1 : 0,
         duration: reduced ? 0 : 220,
-        easing: Easing.ease,
+        easing: Easing.bezier(0.25, 0.1, 0.25, 1),
         useNativeDriver: true,
       }),
     ]);

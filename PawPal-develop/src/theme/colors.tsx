@@ -1,4 +1,9 @@
 export const colors = {
+  hero: '#FFE28B',
+  heroInk: '#422819',
+  heroGradient: 'linear-gradient(143deg, #FFE28B 12%, #FFC658 100%)',
+  waiting: '#FFE5A2',
+  waitingText: '#624113',
   white: '#FFFFFF',
   transparent: 'transparent',
   overlay: 'rgba(56,40,29,0.36)',

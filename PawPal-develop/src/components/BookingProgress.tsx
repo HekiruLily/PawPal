@@ -6,6 +6,9 @@ const stages = ['Thú cưng', 'Dịch vụ', 'Ngày giờ', 'Xác nhận'];
 export function BookingProgress({ step }: { step: number }) {
   return (
     <>
+      <Text style={styles.step}>
+        Bước {step + 1}/4 · {stages[step]}
+      </Text>
       <View style={styles.progress}>
         {stages.map((stage, index) => (
           <View
@@ -14,15 +17,12 @@ export function BookingProgress({ step }: { step: number }) {
           />
         ))}
       </View>
-      <Text style={styles.step}>
-        Bước {step + 1}/4 · {stages[step]}
-      </Text>
     </>
   );
 }
 const styles = StyleSheet.create({
   progress: { ...ui.row, gap: 6 },
-  bar: { flex: 1, height: 5, borderRadius: 4, backgroundColor: colors.line },
-  barOn: { backgroundColor: colors.button },
+  bar: { flex: 1, height: 6, borderRadius: 4, backgroundColor: colors.line },
+  barOn: { backgroundColor: colors.teal },
   step: { ...ui.meta, fontSize: 12, fontFamily: fonts.bold },
 });

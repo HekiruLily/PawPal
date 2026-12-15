@@ -80,7 +80,7 @@ export function AppointmentListScreen({
     data.items.find(item => item.aid === detail?.aid) || null;
   return (
     <SafeAreaView edges={['top']} style={ui.screen}>
-      <TopBar title="Lịch hẹn của tôi" />
+      <TopBar title="Lịch hẹn" />
       <FlatList
         data={rows}
         keyExtractor={item => String(item.aid)}
@@ -150,7 +150,7 @@ export function AppointmentListScreen({
               <ActionButton
                 title="Hủy lịch"
                 size="small"
-                variant="text"
+                variant="danger"
                 disabled={data.busy}
                 onPress={() => cancel(item)}
               />

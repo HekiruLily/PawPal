@@ -25,7 +25,7 @@ export function ManageAppointmentsScreen({
   const [filter, setFilter] = useState(
     route.params?.pending ? 'Chờ xác nhận' : 'Tất cả',
   );
-  const [today, setToday] = useState(false);
+  const [today, setToday] = useState(!!route.params?.today);
   const [search, setSearch] = useState('');
   useEffect(() => {
     const timer = setTimeout(() => setSearch(query.trim()), 300);
@@ -45,7 +45,9 @@ export function ManageAppointmentsScreen({
   useEffect(() => {
     if (route.params?.pending !== undefined) {
       setFilter(route.params.pending ? 'Chờ xác nhận' : 'Tất cả');
-      setToday(false);
+      setToday(!!route.params.today);
+      setQuery('');
+      setSearch('');
     }
   }, [route.params]);
   const rows = data.items;
@@ -70,7 +72,7 @@ export function ManageAppointmentsScreen({
       <FlatList
         data={rows}
         keyExtractor={item => String(item.aid)}
-        contentContainerStyle={ui.content}
+        contentContainerStyle={ui.managerContent}
         refreshing={data.loading}
         onRefresh={data.reload}
         ListFooterComponent={
@@ -108,6 +110,7 @@ export function ManageAppointmentsScreen({
               <View style={ui.row}>
                 <Text style={ui.meta}>Hôm nay</Text>
                 <Switch
+                  accessibilityLabel="Chỉ lịch hôm nay"
                   value={today}
                   onValueChange={setToday}
                   trackColor={{ true: colors.button }}

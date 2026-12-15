@@ -23,7 +23,7 @@ export function ManageUsersScreen({ navigation }: RootScreenProps<'Users'>) {
       <TopBar
         title="Khách hàng"
         manager
-        right={
+        left={
           <IconButton
             name="arrow-left"
             label="Quay lại tài khoản"
@@ -34,7 +34,7 @@ export function ManageUsersScreen({ navigation }: RootScreenProps<'Users'>) {
       <FlatList
         data={rows}
         keyExtractor={item => String(item.uid)}
-        contentContainerStyle={ui.content}
+        contentContainerStyle={ui.managerContent}
         ListHeaderComponent={
           <View style={ui.stack}>
             <SearchBar
@@ -56,7 +56,7 @@ export function ManageUsersScreen({ navigation }: RootScreenProps<'Users'>) {
           ) : null
         }
         renderItem={({ item }) => (
-          <View style={ui.card}>
+          <View style={ui.managerCard}>
             <Text style={ui.heading}>{item.name || item.username}</Text>
             <Text style={ui.meta}>{item.email || 'Chưa có email'}</Text>
             <Text style={ui.meta}>

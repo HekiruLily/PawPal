@@ -17,52 +17,52 @@ export function BookingSuccessScreen({
   return (
     <SafeAreaView style={ui.screen}>
       <ScrollView contentContainerStyle={ui.content}>
-        <View style={styles.check}>
-          <Feather name="check" size={36} color={colors.success} />
-        </View>
-        <Text style={styles.title}>
-          {edited ? 'Đã cập nhật lịch' : 'Đã gửi yêu cầu'}
-        </Text>
-        <Text style={styles.note}>
-          {item?.reference || `PP-${item?.aid}`}
-          {'\n'}Cửa hàng sẽ xác nhận lịch hẹn của bạn.
-        </Text>
-        {item ? (
-          <View style={ui.card}>
-            <AppointmentSummary item={item} />
+        <View style={ui.card}>
+          <View style={styles.check}>
+            <Feather name="check" size={36} color={colors.tealDark} />
           </View>
-        ) : null}
-        <ActionButton
-          title="Xem lịch hẹn của tôi"
-          onPress={() =>
-            navigation.replace(ROUTES.CUSTOMER, { screen: ROUTES.APPOINTMENTS })
-          }
-        />
-        <ActionButton
-          title="Đặt lịch khác"
-          variant="secondary"
-          onPress={() =>
-            navigation.replace(ROUTES.CUSTOMER, {
-              screen: ROUTES.BOOKING,
-              params: { reset: Date.now() },
-            })
-          }
-        />
+          <Text style={styles.title}>
+            {edited ? 'Đã cập nhật lịch' : 'Đã gửi yêu cầu'}
+          </Text>
+          <Text style={styles.note}>
+            {item?.reference || `PP-${item?.aid}`}
+            {'\n'}Cửa hàng sẽ xác nhận lịch hẹn của bạn.
+          </Text>
+          {item ? <AppointmentSummary item={item} /> : null}
+          <ActionButton
+            title="Xem lịch hẹn của tôi"
+            onPress={() =>
+              navigation.replace(ROUTES.CUSTOMER, {
+                screen: ROUTES.APPOINTMENTS,
+              })
+            }
+          />
+          <ActionButton
+            title="Đặt lịch khác"
+            variant="secondary"
+            onPress={() =>
+              navigation.replace(ROUTES.CUSTOMER, {
+                screen: ROUTES.BOOKING,
+                params: { reset: Date.now() },
+              })
+            }
+          />
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
 }
 const styles = StyleSheet.create({
   check: {
-    width: 74,
-    height: 74,
-    borderRadius: 37,
-    backgroundColor: '#DFF5EB',
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: colors.tealLight,
     alignSelf: 'center',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 20,
+    marginTop: 0,
   },
-  title: { ...ui.title, alignSelf: 'center', marginTop: 8 },
+  title: { ...ui.title, fontSize: 24, alignSelf: 'center', marginTop: 8 },
   note: { ...ui.meta, textAlign: 'center' },
 });

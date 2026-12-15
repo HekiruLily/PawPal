@@ -13,6 +13,23 @@ export const ui = StyleSheet.create({
     maxWidth: sizes.pageMax,
     alignSelf: 'center',
   },
+  managerContent: {
+    width: '100%',
+    maxWidth: sizes.pageMax,
+    alignSelf: 'center',
+    paddingHorizontal: 15,
+    paddingTop: 13,
+    paddingBottom: 12,
+    gap: 8,
+  },
+  managerCard: {
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 15,
+    padding: 11,
+    gap: 8,
+  },
   grow: { flex: 1, minWidth: 0 },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   between: {

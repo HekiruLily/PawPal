@@ -36,7 +36,10 @@ const styles = StyleSheet.create({
     height: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 14,
+    borderRadius: 22,
+    backgroundColor: colors.card,
+    borderColor: colors.line,
+    borderWidth: 1,
   },
   pressed: { backgroundColor: colors.surface },
   badge: {

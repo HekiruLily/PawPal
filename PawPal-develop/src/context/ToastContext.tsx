@@ -7,8 +7,8 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Animated, StyleSheet, Text } from 'react-native';
-import { colors, spacing } from '../theme';
+import { StyleSheet, Text, View } from 'react-native';
+import { colors, spacing, ui } from '../theme';
 
 const ToastContext = createContext(null);
 
@@ -18,15 +18,12 @@ export function ToastProvider({ children }) {
     message: string;
     type: 'success' | 'error';
   } | null>(null);
-  const [opacity] = useState(() => new Animated.Value(0));
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const animation = useRef<Animated.CompositeAnimation | null>(null);
   useEffect(
     () => () => {
       if (timer.current) {
         clearTimeout(timer.current);
       }
-      animation.current?.stop();
     },
     [],
   );
@@ -35,29 +32,11 @@ export function ToastProvider({ children }) {
       if (timer.current) {
         clearTimeout(timer.current);
       }
-      animation.current?.stop();
+
       setToast({ message, type });
-      opacity.setValue(0);
-      animation.current = Animated.timing(opacity, {
-        toValue: 1,
-        duration: 180,
-        useNativeDriver: true,
-      });
-      animation.current.start();
-      timer.current = setTimeout(() => {
-        animation.current = Animated.timing(opacity, {
-          toValue: 0,
-          duration: 180,
-          useNativeDriver: true,
-        });
-        animation.current.start(({ finished }) => {
-          if (finished) {
-            setToast(null);
-          }
-        });
-      }, 2600);
+      timer.current = setTimeout(() => setToast(null), 3200);
     },
-    [opacity],
+    [],
   );
   const value = useMemo(
     () => ({
@@ -72,19 +51,18 @@ export function ToastProvider({ children }) {
     <ToastContext.Provider value={value}>
       {children}
       {toast ? (
-        <Animated.View
+        <View
           pointerEvents="none"
           style={[
             styles.toast,
             toast.type === 'success' ? styles.success : styles.error,
-            { opacity },
           ]}
         >
           <Text style={styles.toastText}>
             {toast.type === 'success' ? '✓  ' : '!  '}
             {toast.message}
           </Text>
-        </Animated.View>
+        </View>
       ) : null}
     </ToastContext.Provider>
   );
@@ -95,15 +73,16 @@ export const useToast = () => useContext(ToastContext);
 const styles = StyleSheet.create({
   toast: {
     position: 'absolute',
-    left: spacing.lg,
-    right: spacing.lg,
-    top: 54,
+    left: spacing.md,
+    right: spacing.md,
+    bottom: 87,
+    paddingVertical: 12,
     minHeight: 52,
-    borderRadius: 14,
+    borderRadius: 16,
     paddingHorizontal: spacing.md,
     justifyContent: 'center',
   },
-  success: { backgroundColor: '#246345' },
+  success: { backgroundColor: colors.button },
   error: { backgroundColor: colors.danger },
-  toastText: { color: '#FFFFFF', fontWeight: '800', textAlign: 'center' },
+  toastText: { ...ui.body, color: colors.on, fontWeight: '700' },
 });

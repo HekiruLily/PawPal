@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { Pressable, View, StyleSheet, Text } from 'react-native';
 import { FormField } from './FormField';
 import { storeDate } from '../utils/appointments';
 import { colors, ui } from '../theme';
@@ -14,34 +14,34 @@ export function BookingDatePicker({
 }) {
   return (
     <>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.days}
-      >
+      <Text style={ui.label}>Ngày hẹn</Text>
+      <View style={styles.days}>
         {Array.from({ length: 5 }, (_, index) =>
           storeDate(new Date(Date.now() + index * 86400000)),
         ).map((value, index) => (
           <Pressable
             key={value}
             accessibilityRole="button"
+            accessibilityLabel={`Ngày ${value.slice(8)}/${value.slice(5, 7)}`}
             accessibilityState={{ selected: date === value }}
             onPress={() => onChange(value)}
             style={[styles.day, date === value && styles.selected]}
           >
-            <Text style={ui.meta}>
+            <Text style={[styles.caption, date === value && styles.on]}>
               {index === 0
-                ? 'Hôm nay'
+                ? 'Nay'
+                : index === 1
+                ? 'Mai'
                 : ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][
                     new Date(`${value}T00:00:00Z`).getUTCDay()
                   ]}
             </Text>
-            <Text style={ui.heading}>
-              {value.slice(8)}/{value.slice(5, 7)}
+            <Text style={[styles.date, date === value && styles.on]}>
+              {value.slice(8)}
             </Text>
           </Pressable>
         ))}
-      </ScrollView>
+      </View>
       <FormField
         label="Hoặc chọn ngày (năm-tháng-ngày)"
         value={date}
@@ -54,18 +54,22 @@ export function BookingDatePicker({
   );
 }
 const styles = StyleSheet.create({
-  days: { gap: 7 },
+  days: { flexDirection: 'row', gap: 6 },
+  caption: { ...ui.meta, fontSize: 11 },
+  date: { ...ui.heading, fontSize: 17 },
+  on: { color: colors.on },
   day: {
-    minWidth: 70,
-    minHeight: 69,
+    flex: 1,
+    minWidth: 0,
+    minHeight: 51,
     borderWidth: 1,
     borderColor: colors.line,
     borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: colors.card,
-    padding: 8,
+    paddingVertical: 4,
     gap: 3,
   },
-  selected: { borderColor: colors.tealDark, backgroundColor: colors.tealLight },
+  selected: { borderColor: colors.button, backgroundColor: colors.button },
 });

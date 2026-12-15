@@ -21,7 +21,9 @@ export type CustomerTabParamList = {
 };
 export type ManagerTabParamList = {
   Overview: undefined;
-  Appointments: { pending?: boolean; request?: number } | undefined;
+  Appointments:
+    | { pending?: boolean; today?: boolean; request?: number }
+    | undefined;
   Services: undefined;
   Groomers: undefined;
   Account: undefined;

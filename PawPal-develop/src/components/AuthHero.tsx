@@ -42,9 +42,10 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(40,26,16,0.25)',
+    experimental_backgroundImage:
+      'linear-gradient(180deg, rgba(49,35,26,0) 10%, rgba(49,35,26,0.92) 100%)',
   },
-  copy: { position: 'absolute', bottom: 20, left: 20, right: 20 },
+  copy: { position: 'absolute', bottom: 16, left: 20, right: 20 },
   title: { ...ui.title, fontSize: 34, lineHeight: 42, color: colors.on },
   text: { ...ui.body, color: colors.on, fontSize: 13 },
 });

@@ -1,5 +1,5 @@
 import React from 'react';
-import { FlatList, Pressable, Text, View } from 'react-native';
+import { FlatList, StyleSheet, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNotifications } from '../hooks/useNotifications';
 import { TopBar } from '../components/TopBar';
@@ -7,7 +7,8 @@ import { IconButton } from '../components/IconButton';
 import { DataState } from '../components/DataState';
 import { EmptyState } from '../components/EmptyState';
 import { AppointmentDetails } from '../components/AppointmentDetails';
-import { ui } from '../theme';
+import Feather from 'react-native-vector-icons/Feather';
+import { colors, ui } from '../theme';
 import { statusLabels } from '../utils/appointments';
 export function NotificationsScreen({ navigation }: { navigation: any }) {
   const data = useNotifications();
@@ -15,7 +16,7 @@ export function NotificationsScreen({ navigation }: { navigation: any }) {
     <SafeAreaView edges={['top', 'bottom']} style={ui.screen}>
       <TopBar
         title="Thông báo"
-        right={
+        left={
           <IconButton
             name="arrow-left"
             label="Quay lại trang chủ"
@@ -51,19 +52,28 @@ export function NotificationsScreen({ navigation }: { navigation: any }) {
           <Pressable
             accessibilityRole="button"
             onPress={() => data.open(item)}
-            style={ui.card}
+            style={styles.notice}
           >
-            <View style={ui.between}>
-              <Text style={ui.heading}>
-                {item.title || 'Cập nhật lịch hẹn'}
-              </Text>
-              {!item.readAt ? <Text style={ui.error}>Mới</Text> : null}
+            <View style={styles.icon}>
+              <Feather name="calendar" size={16} color={colors.tealDark} />
             </View>
-            <Text style={ui.body}>
-              {item.status && statusLabels[item.status] && item.message.endsWith(': ' + item.status)
-                ? item.message.slice(0, -item.status.length) + statusLabels[item.status]
-                : item.message}
-            </Text>
+            <View style={ui.grow}>
+              <View style={ui.between}>
+                <Text style={styles.title}>
+                  {item.title || 'Cập nhật lịch hẹn'}
+                </Text>
+                {!item.readAt ? <Text style={ui.error}>Mới</Text> : null}
+              </View>
+              <Text style={styles.message}>
+                {item.status &&
+                statusLabels[item.status] &&
+                item.message.endsWith(': ' + item.status)
+                  ? item.message.slice(0, -item.status.length) +
+                    statusLabels[item.status]
+                  : item.message}
+              </Text>
+            </View>
+            <Feather name="chevron-right" size={16} color={colors.muted} />
           </Pressable>
         )}
       />
@@ -71,3 +81,23 @@ export function NotificationsScreen({ navigation }: { navigation: any }) {
     </SafeAreaView>
   );
 }
+const styles = StyleSheet.create({
+  notice: {
+    ...ui.card,
+    ...ui.row,
+    minHeight: 56,
+    borderRadius: 12,
+    padding: 8,
+    gap: 9,
+  },
+  icon: {
+    width: 34,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.tealLight,
+    borderRadius: 9,
+  },
+  title: { ...ui.heading, fontSize: 13, flexShrink: 1 },
+  message: { ...ui.meta, fontSize: 11, marginTop: 2 },
+});
