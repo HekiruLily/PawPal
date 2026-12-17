@@ -93,6 +93,8 @@ Các form quote/slots/create/edit của mobile gửi `firebasePetId` và `fireba
 
 Backend ghi khóa `petBookings/{uid}/{petId}/spring_{uuid}` trước khi đọc thú cưng và lưu lịch. Rules hiện có chặn xóa hồ sơ khi khóa tồn tại. Nếu transaction SQL thất bại, backend dọn khóa; nếu hủy/kết thúc lịch thành công thì dọn sau commit. Nếu Firebase mất mạng khi dọn, khóa được giữ để an toàn. Tác vụ định kỳ thử lại, giữ khóa của lịch mở và chỉ xóa reservation mồ côi do backend tạo khi đã quá 10 phút. Không giả định MySQL và RTDB có một transaction chung.
 
+Các máy dùng chung MySQL cần cùng giá trị `PAWPAL_FIREBASE_BOOKING_SCOPE` và các database riêng cần scope riêng. Tác vụ thử sau 60 giây đầu, sau đó mặc định 5 phút/lần. Firebase Admin dùng ETag và If-Match tại `backendLeases/booking/{scope}` để chọn một máy mỗi chu kỳ. Giữ nhánh này riêng cho máy chủ. Không cấp quyền ghi cho app. Nếu máy giữ quyền bị tắt, máy khác có thể tiếp quản sau khi hết hạn. Máy thắng đọc nhánh `petBookings`, lọc khóa thuộc scope và đối chiếu MySQL theo lô tối đa 250 khóa. Khi mất kết nối, giữ khóa để thử lại.
+
 MySQL dùng `ddl-auto=update` bổ sung cột liên kết, không xóa/import lại database. Cần sao lưu trước khi cập nhật database có dữ liệu. Trên máy này đã sao lưu tại `../_pawpal_audit_tmp/firebase-bridge-before.sql`; khóa riêng nằm ngoài workspace và chỉ đường dẫn được lưu trong `.env`.
 
 Lượt kiểm tra toàn bộ tiếp theo bổ sung mở rộng `groomer.phone_number` lên 20 ký tự bằng migration idempotent để nhận định dạng quốc tế giống form mobile. Chuỗi số điện thoại/ảnh trống được chuẩn hóa thành null; không bắt buộc nhập hai trường này khi thêm nhân viên. Có bản sao lưu riêng `../_pawpal_audit_tmp/recheck-all-before.sql` trước lượt sửa.
@@ -187,7 +189,7 @@ Launcher chỉ tạo scope/mật khẩu local ở chế độ Docker. Với onli
 
 File cần cấp riêng cho thành viên là `backend/.env.mysql-online`; file `.env.mysql-connection` chỉ phục vụ nhập cấu hình ban đầu trên máy chủ sở hữu. Không đưa khóa Firebase Admin vào hai file này. Đổi MySQL sau này chỉ sửa file kết nối riêng rồi khởi động lại backend, không sửa React Native hoặc Java source.
 
-Mỗi backend giới hạn pool mặc định 3 kết nối; tổng số kết nối tăng theo số máy đang chạy. Gói Free có thể ngủ khi nhàn rỗi và lần kết nối đầu có thể chậm. Chủ sở hữu có thể xem/sửa dữ liệu trên console Enzonic, tab **Tables** hoặc **SQL editor**; thay đổi sẽ ảnh hưởng database dùng chung.
+Với profile online, `PAWPAL_DB_POOL_SIZE` mặc định là 3. `PAWPAL_DB_POOL_TIMEOUT_MS` mặc định là 12000 ms cho bước lấy kết nối từ pool, không phải thời hạn của cả yêu cầu HTTP. Khi không mở được transaction do mất kết nối, API trả 503. Mỗi backend có pool riêng và tổng số kết nối tăng theo số máy đang chạy. Gói Free có thể ngủ khi nhàn rỗi và lần kết nối đầu có thể chậm. Chủ sở hữu có thể xem/sửa dữ liệu trên console Enzonic, tab **Tables** hoặc **SQL editor**; thay đổi sẽ ảnh hưởng database dùng chung.
 
 ### Trạng thái thực tế ngày 12/12/2026
 

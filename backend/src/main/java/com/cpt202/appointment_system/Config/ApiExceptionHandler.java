@@ -10,6 +10,11 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
+    @ExceptionHandler({org.springframework.transaction.CannotCreateTransactionException.class,
+            org.springframework.jdbc.CannotGetJdbcConnectionException.class})
+    public ResponseEntity<Result<?>> databaseUnavailable() {
+        return ResponseEntity.status(503).body(Result.error("503", "Không thể kết nối cơ sở dữ liệu. Vui lòng thử lại sau."));
+    }
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<Result<?>> business(ApiException e) {
         return ResponseEntity.status(e.getStatus()).body(Result.error(String.valueOf(e.getStatus()), e.getMessage()));

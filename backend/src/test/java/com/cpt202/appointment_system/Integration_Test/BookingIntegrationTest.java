@@ -188,6 +188,25 @@ class BookingIntegrationTest {
         assertEquals(booking.slots(customer, f.getStartTime().toLocalDate(), f), combined.get("slots"));
         assertThrows(ApiException.class, () -> booking.create(customer, f));
     }
+    @Test void selectedStaffDoesNotWaitForUnrelatedRowLock() throws Exception {
+        Groomer extra = new Groomer(); extra.setName("Other"); extra.setGender("Nữ"); extra.setRank(1);
+        Integer otherId = groomers.saveAndFlush(extra).getGid();
+        BookingForm draft = form(pet, bath);
+        var pool = Executors.newSingleThreadExecutor();
+        var holder = entityManagerFactory.createEntityManager();
+        try {
+            holder.getTransaction().begin();
+            holder.find(Groomer.class, otherId, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+            var created = pool.submit(() -> booking.create(customer, draft)).get(5, TimeUnit.SECONDS);
+            assertEquals(groomer.getGid(), created.get("groomerId"));
+        } finally {
+            if (holder.getTransaction().isActive()) holder.getTransaction().rollback();
+            holder.close();
+            pool.shutdownNow();
+            pool.awaitTermination(5, TimeUnit.SECONDS);
+        }
+    }
+
     @Test void selectingStaffDoesNotRefreshEveryOtherStaffRecord() {
         for (int i = 0; i < 20; i++) {
             Groomer extra = new Groomer(); extra.setName("Other " + i); extra.setGender("Nữ"); extra.setRank(1);

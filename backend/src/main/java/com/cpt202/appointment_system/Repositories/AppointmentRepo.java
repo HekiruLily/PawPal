@@ -37,8 +37,8 @@ public interface AppointmentRepo extends JpaRepository<Appointment, Integer> {
     @Query("select a from Appointment a where a.aid in :ids and lower(coalesce(a.status, 'pending')) = 'pending' and a.startTime <= :now order by a.aid")
     List<Appointment> lockDue(@Param("ids") List<Integer> ids, @Param("now") Timestamp now);
 
-    @Query("select a.firebaseLockKey, a.status, a.startTime from Appointment a where a.firebaseLockKey is not null")
-    List<Object[]> bookingGuards();
+    @Query("select a.firebaseLockKey, a.status, a.startTime from Appointment a where a.firebaseLockKey in :paths")
+    List<Object[]> bookingGuards(@Param("paths") List<String> paths);
     String CURRENT_STATUS = "case when lower(coalesce(a.status, 'pending')) = 'accepted' then 'confirmed' "
             + "when lower(a.status) = 'finished' then 'completed' "
             + "when lower(coalesce(a.status, 'pending')) = 'pending' and a.startTime <= :now then 'expired' "

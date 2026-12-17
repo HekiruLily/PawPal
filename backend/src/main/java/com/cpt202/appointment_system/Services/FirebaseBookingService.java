@@ -18,15 +18,17 @@ public class FirebaseBookingService {
     private static final Logger log = LoggerFactory.getLogger(FirebaseBookingService.class);
     private final FirebaseService firebase;
     private final AppointmentRepo appointments;
-    private final GroomerRepo groomers;
+    @org.springframework.beans.factory.annotation.Value("${pawpal.firebase.reconcile-interval:300000}")
+    private long intervalMs = 300000;
     private final TransactionTemplate reconciliation;
     @org.springframework.beans.factory.annotation.Value("${pawpal.firebase.enabled:false}") private boolean enabled;
     @org.springframework.beans.factory.annotation.Value("${pawpal.firebase.booking-scope:legacy}") private String bookingScope = "legacy";
-    public FirebaseBookingService(FirebaseService firebase, AppointmentRepo appointments, GroomerRepo groomers,
+    public FirebaseBookingService(FirebaseService firebase, AppointmentRepo appointments,
             org.springframework.transaction.PlatformTransactionManager transactions) {
-        this.firebase = firebase; this.appointments = appointments; this.groomers = groomers;
+        this.firebase = firebase; this.appointments = appointments;
         reconciliation = new TransactionTemplate(transactions);
         reconciliation.setTimeout(15);
+        reconciliation.setReadOnly(true);
     }
     public String reserve(User user, BookingForm form) {
         if (user.getFirebaseUid() == null) return null;
@@ -39,7 +41,7 @@ public class FirebaseBookingService {
     public <T> T reserved(User user, BookingForm form, java.util.function.Function<String, T> work) {
         String path = reserve(user, form);
         try { return work.apply(path); }
-        catch (org.springframework.dao.ConcurrencyFailureException rolledBack) {
+        catch (org.springframework.dao.ConcurrencyFailureException | org.springframework.dao.DataIntegrityViolationException rolledBack) {
             // TransactionTemplate has rolled back lock/version conflicts before returning here.
             if (path != null) removeSafely(path);
             throw rolledBack;
@@ -74,12 +76,20 @@ public class FirebaseBookingService {
         return key.startsWith(prefix) && (!"legacy".equals(bookingScope) || !key.substring(prefix.length()).contains("_"));
     }
     /** SQL and RTDB cannot share a transaction. Retry terminal guards and recover abandoned reservations. */
-    @Scheduled(fixedDelayString = "${pawpal.firebase.reconcile-interval:60000}", initialDelayString = "${pawpal.firebase.reconcile-interval:60000}")
+    @Scheduled(fixedDelayString = "${pawpal.firebase.reconcile-interval:300000}", initialDelayString = "${pawpal.firebase.reconcile-initial-delay:60000}")
+    public void scheduledReconciliation() {
+        if (!enabled) return;
+        try {
+            if (firebase.claimReconciliation(bookingScope, intervalMs)) reconcile();
+        } catch (RuntimeException e) {
+            log.warn("Cannot acquire Firebase booking reconciliation lease; retrying next interval.");
+        }
+    }
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public void reconcile() {
         if (!enabled) return;
         try {
-            // Network calls run before/after the SQL lock, never while holding it.
+            // Never hold a SQL connection during network calls to Firebase.
             JsonNode root = firebase.read("petBookings");
             Map<String, Long> candidates = new LinkedHashMap<>();
             root.fields().forEachRemaining(owner -> owner.getValue().fields().forEachRemaining(pet -> pet.getValue().fields().forEachRemaining(lock -> {
@@ -88,15 +98,17 @@ public class FirebaseBookingService {
             })));
             if (candidates.isEmpty()) return;
             Set<String> removable = reconciliation.execute(tx -> {
-                groomers.lockSchedule();
+                List<String> paths = new ArrayList<>(candidates.keySet());
                 Map<String, Boolean> linked = new HashMap<>();
                 long now = System.currentTimeMillis();
-                // Scalar projection avoids hydrating every pet, customer, service and staff record.
-                for (Object[] row : appointments.bookingGuards()) {
-                    String state = AppointmentStatus.normalize((String) row[1]);
-                    boolean open = "confirmed".equals(state) || "pending".equals(state)
-                            && row[2] != null && ((java.sql.Timestamp) row[2]).getTime() > now;
-                    linked.merge((String) row[0], open, (first, second) -> first || second);
+                // A guard is never reused. Only look up candidates, without blocking staff writes.
+                for (int i = 0; i < paths.size(); i += 250) {
+                    for (Object[] row : appointments.bookingGuards(paths.subList(i, Math.min(i + 250, paths.size())))) {
+                        String state = AppointmentStatus.normalize((String) row[1]);
+                        boolean open = "confirmed".equals(state) || "pending".equals(state)
+                                && row[2] != null && ((java.sql.Timestamp) row[2]).getTime() > now;
+                        linked.merge((String) row[0], open, (first, second) -> first || second);
+                    }
                 }
                 Set<String> result = new HashSet<>();
                 candidates.forEach((path, created) -> {
