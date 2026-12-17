@@ -31,6 +31,7 @@ export function GroomerForm({
     <View style={ui.stack}>
       <FormField
         label="Tên nhân viên"
+        required
         value={groomer.name}
         onChangeText={value => onChange('name', value)}
         maxLength={50}
@@ -38,6 +39,7 @@ export function GroomerForm({
       />
       <FormField
         label="Giới tính"
+        required
         value={groomer.gender}
         options={['Nam', 'Nữ', 'Khác']}
         onChangeText={value => onChange('gender', value)}
@@ -52,6 +54,7 @@ export function GroomerForm({
       />
       <FormField
         label="Số năm kinh nghiệm"
+        required
         value={String(groomer.experienceYears ?? 0)}
         onChangeText={value => onChange('experienceYears', Number(value))}
         keyboardType="number-pad"
