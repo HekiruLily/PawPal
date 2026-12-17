@@ -195,57 +195,59 @@ export function ManageGroomersScreen() {
                 {item.upcomingAppointmentCount || 0} lịch sắp tới
               </Text>
             </View>
-            <ActionButton
-              title={
-                item.acceptingAppointments !== false
-                  ? 'Tạm ngưng nhận lịch'
-                  : 'Mở nhận lịch'
-              }
-              variant="secondary"
-              size="small"
-              disabled={busy}
-              onPress={() =>
-                perform(() =>
-                  data.setAccepting(
-                    item.gid,
-                    item.acceptingAppointments === false,
-                  ),
-                )
-              }
-            />
-            <View style={ui.row}>
-              <View style={ui.grow}>
+            <View style={styles.actions}>
+              <ActionButton
+                title={
+                  item.acceptingAppointments !== false
+                    ? 'Tạm ngưng nhận lịch'
+                    : 'Mở nhận lịch'
+                }
+                variant="secondary"
+                size="small"
+                disabled={busy}
+                onPress={() =>
+                  perform(() =>
+                    data.setAccepting(
+                      item.gid,
+                      item.acceptingAppointments === false,
+                    ),
+                  )
+                }
+              />
+              <View style={styles.actionRow}>
                 <ActionButton
                   title="Sửa thông tin"
-                  variant="text"
+                  variant="secondary"
                   size="small"
                   disabled={busy}
+                  style={styles.action}
                   onPress={() => {
                     setError('');
                     setForm({ ...item });
                   }}
                 />
+                <ActionButton
+                  title="Xóa"
+                  variant="secondary"
+                  size="small"
+                  disabled={busy}
+                  style={styles.action}
+                  onPress={() =>
+                    Alert.alert(
+                      'Xóa nhân viên?',
+                      `Xóa ${item.name}? Nhân viên có lịch sử sẽ được giữ lại.`,
+                      [
+                        { text: 'Giữ lại', style: 'cancel' },
+                        {
+                          text: 'Xóa',
+                          style: 'destructive',
+                          onPress: () => perform(() => data.remove(item.gid)),
+                        },
+                      ],
+                    )
+                  }
+                />
               </View>
-              <ActionButton
-                title="Xóa"
-                variant="text"
-                size="small"
-                disabled={busy}
-                onPress={() =>
-                  Alert.alert(
-                    'Xóa nhân viên?',
-                    `Xóa ${item.name}? Nhân viên có lịch sử sẽ được giữ lại.`,
-                    [
-                      { text: 'Giữ lại', style: 'cancel' },
-                      {
-                        text: 'Xóa',
-                        style: 'destructive',
-                        onPress: () => perform(() => data.remove(item.gid)),
-                      },
-                    ],
-                  )
-                }
-              />
             </View>
           </View>
         )}
@@ -292,4 +294,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.extraBold,
     color: colors.tealDark,
   },
+  actions: { gap: 8 },
+  actionRow: { flexDirection: 'row', gap: 8 },
+  action: { flex: 1 },
 });
