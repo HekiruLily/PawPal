@@ -1,0 +1,161 @@
+package com.cpt202.appointment_system.Repositories;
+
+import java.sql.Timestamp;
+import java.util.List;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.cpt202.appointment_system.Models.Appointment;
+import com.cpt202.appointment_system.Models.Groomer;
+import com.cpt202.appointment_system.Models.User;
+
+public interface AppointmentRepo extends JpaRepository<Appointment, Integer> {
+    String BUSY_SCHEDULE = "select new com.cpt202.appointment_system.Models.ScheduleEntry(a.aid, a.pet.pid, a.pet.firebaseKey, a.groomer.gid, a.startTime, a.finishTime, a.status) "
+            + "from Appointment a where a.startTime < :end and a.finishTime > :start "
+            + "and (lower(a.status) in ('confirmed','accepted') or lower(coalesce(a.status,'pending')) = 'pending' and a.startTime > :now) order by a.aid";
+    @Query(BUSY_SCHEDULE)
+    List<com.cpt202.appointment_system.Models.ScheduleEntry> findSchedule(@Param("start") Timestamp start, @Param("end") Timestamp end, @Param("now") Timestamp now);
+
+    @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query(BUSY_SCHEDULE)
+    List<com.cpt202.appointment_system.Models.ScheduleEntry> lockScheduleEntries(@Param("start") Timestamp start, @Param("end") Timestamp end, @Param("now") Timestamp now);
+    @Override
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"user", "pet", "groomer", "serviceType"})
+    List<Appointment> findAll();
+
+    @Override
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"user", "pet", "groomer", "serviceType"})
+    java.util.Optional<Appointment> findById(Integer id);
+    @Query("select a.aid from Appointment a where lower(coalesce(a.status, 'pending')) = 'pending' and a.startTime <= :now order by a.aid")
+    List<Integer> findDueIds(@Param("now") Timestamp now, org.springframework.data.domain.Pageable page);
+
+    @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Appointment a where a.aid in :ids and lower(coalesce(a.status, 'pending')) = 'pending' and a.startTime <= :now order by a.aid")
+    List<Appointment> lockDue(@Param("ids") List<Integer> ids, @Param("now") Timestamp now);
+
+    @Query("select a.firebaseLockKey, a.status, a.startTime from Appointment a where a.firebaseLockKey is not null")
+    List<Object[]> bookingGuards();
+    String CURRENT_STATUS = "case when lower(coalesce(a.status, 'pending')) = 'accepted' then 'confirmed' "
+            + "when lower(a.status) = 'finished' then 'completed' "
+            + "when lower(coalesce(a.status, 'pending')) = 'pending' and a.startTime <= :now then 'expired' "
+            + "else lower(coalesce(a.status, 'pending')) end";
+    @Query("select a from Appointment a where (:owner is null or a.user.uid = :owner) and (:status is null or " + CURRENT_STATUS + " = :status)")
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"user", "pet", "groomer", "serviceType"})
+    List<Appointment> findVisible(@Param("owner") Integer owner, @Param("status") String status, @Param("now") Timestamp now,
+            org.springframework.data.domain.Pageable pageable);
+    @Query("select count(a) from Appointment a where " + CURRENT_STATUS + " = :status")
+    long countCurrent(@Param("status") String status, @Param("now") Timestamp now);
+    @Query("select a.groomer.gid, count(a) from Appointment a where a.startTime > :now "
+            + "and lower(a.status) in ('pending','confirmed','accepted') group by a.groomer.gid")
+    List<Object[]> countUpcomingByGroomer(@Param("now") Timestamp now);
+    String SQL_STATUS = "case when lower(coalesce(a.status, 'pending')) = 'accepted' then 'confirmed' "
+            + "when lower(a.status) = 'finished' then 'completed' "
+            + "when lower(coalesce(a.status, 'pending')) = 'pending' and a.start_time <= :now then 'expired' "
+            + "else lower(coalesce(a.status, 'pending')) end";
+    String SQL_PERIOD = " (:fromTime is null or a.start_time >= :fromTime) and (:toTime is null or a.start_time < :toTime) ";
+    @Query("select a from Appointment a where (:owner is null or a.user.uid = :owner) and (:status is null or " + CURRENT_STATUS + " = :status) "
+            + "and (:view = 'all' or (:view = 'upcoming' and a.startTime > :now and (" + CURRENT_STATUS + ") in ('pending','confirmed')) "
+            + "or (:view = 'history' and (a.startTime <= :now or (" + CURRENT_STATUS + ") not in ('pending','confirmed'))) "
+            + "or (:view in ('today','agenda') and a.startTime >= :dayStart and a.startTime < :dayEnd "
+            + "and (:view = 'today' or (" + CURRENT_STATUS + ") in ('pending','confirmed','completed'))))")
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"user", "pet", "groomer", "serviceType"})
+    List<Appointment> findVisibleInWindow(@Param("owner") Integer owner, @Param("status") String status, @Param("now") Timestamp now,
+            @Param("view") String view, @Param("dayStart") Timestamp dayStart, @Param("dayEnd") Timestamp dayEnd,
+            org.springframework.data.domain.Pageable pageable);
+    @Query(value = "select cast(a.start_time as date), " + SQL_STATUS + ", count(*), sum(coalesce(floor(a.totalprice),0)) "
+            + "from appointment a where " + SQL_PERIOD + "group by cast(a.start_time as date), " + SQL_STATUS
+            + " order by cast(a.start_time as date)", nativeQuery = true)
+    List<Object[]> reportDaily(@Param("fromTime") Timestamp from, @Param("toTime") Timestamp to, @Param("now") Timestamp now);
+    @Query(value = "select case when i.aid is null then s.service_name else i.service_name end, count(*) "
+            + "from appointment a left join appointment_item i on i.aid=a.aid join service_type s on s.sid=a.sid where "
+            + SQL_PERIOD + " and (" + SQL_STATUS + ") not in ('cancelled','rejected','expired') "
+            + "group by case when i.aid is null then s.service_name else i.service_name end", nativeQuery = true)
+    List<Object[]> reportServiceCounts(@Param("fromTime") Timestamp from, @Param("toTime") Timestamp to, @Param("now") Timestamp now);
+
+    @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Appointment a where a.startTime < ?2 and a.finishTime > ?1 order by a.aid")
+    List<Appointment> lockOverlapping(Timestamp start, Timestamp end);
+
+
+    public List<Appointment> findByUser(User user);
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"user", "pet", "groomer", "serviceType"})
+    List<Appointment> findByStartTimeLessThanAndFinishTimeGreaterThan(Timestamp end, Timestamp start);
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"user", "pet", "groomer", "serviceType"})
+    List<Appointment> findByStartTimeGreaterThanEqualAndStartTimeLessThan(Timestamp start, Timestamp end);
+
+    // Appointment can be searched by username
+    // ZYH TODO: I do not realy know how to form the function name (if any problem,
+    // please change it)
+    public List<Appointment> findByUserUsernameContaining(String username);
+
+    @Query("select a from Appointment a where a.user.username like concat('%', ?1, '%')")
+    public List<Appointment> findByUserContaining(String username);
+
+    public Appointment findByAid(Integer aid);
+
+    @Transactional(timeout = 10)
+    @Query(value = "SELECT * FROM appointment WHERE gid = ?1", nativeQuery = true)
+    public List<Appointment> findByGroomer(Integer gid);
+
+    @Transactional(timeout = 10)
+    @Query(value = "SELECT * FROM appointment WHERE pid = ?1", nativeQuery = true)
+    public List<Appointment> findByPet(Integer pid);
+
+    @Transactional(timeout = 10)
+    @Query(value = "SELECT * FROM appointment WHERE sid = ?1", nativeQuery = true)
+    public List<Appointment> findBySid(Integer sid);
+
+    @Transactional(timeout = 10)
+    @Query(value = "SELECT * FROM appointment WHERE totalprice = ?1", nativeQuery = true)
+    public List<Appointment> findBytotalPrice(Double price);
+
+    @Transactional(timeout = 10)
+    @Query(value = "SELECT * FROM appointment WHERE gid = ?1", nativeQuery = true)
+    public List<Appointment> findByGid(Integer gid);
+
+    @Transactional(timeout = 10)
+    @Query(value = "SELECT * FROM appointment WHERE status = :status", nativeQuery = true)
+    public List<Appointment> findByStatus(@Param("status") String status);
+
+    @Transactional(timeout = 10)
+    @Query(value = "SELECT * FROM appointment WHERE pid = ?1", nativeQuery = true)
+    public List<Appointment> findByPid(Integer pid);
+
+    @Transactional(timeout = 10)
+    @Query(value = "SELECT * FROM appointment WHERE uid = ?1", nativeQuery = true)
+    public List<Appointment> findByUid(Integer uid);
+
+    // @Transactional(timeout = 10)
+    // @Query(value = "SELECT * FROM appointment WHERE service_name = :serviceType", nativeQuery = true)
+    // public List<Appointment> findByService_type(@Param("serviceType") String serviceType);
+
+    // @Transactional(timeout = 10)
+    // @Query(value = "SELECT * FROM appointment WHERE service_name = :service_type", nativeQuery = true)
+    // public List<Appointment> fetchByServiceType(@Param("service_type") String service_type);
+
+    @Transactional
+    @Modifying
+    @Query(value = "UPDATE appointment SET `status` = ?2 WHERE aid = ?1", nativeQuery = true)
+    public void updateStatusByAid(@Param("aid") Integer aid, @Param("status") String status);
+
+    // WJT
+    @Query("select a from Appointment a where a.serviceType.serviceName = ?1")
+    public List<Appointment> findByserviceType(String servicetype);
+
+    public List<Appointment> findByGroomer(Groomer groomer);
+
+    @Query(value = "SELECT * FROM appointment WHERE finish_time BETWEEN ?1 AND ?2", nativeQuery = true)
+    public List<Appointment> findAllByFinishTimeBetween(Timestamp start, Timestamp end);
+    
+    @Query(value = "SELECT YEAR(finish_time), COUNT(*) FROM appointment GROUP BY YEAR(finish_time)", nativeQuery = true)
+    public List<Integer[]> findYearAndCount();
+
+    // 使用@Query注解来指定自定义的JPQL语句，根据年份来查询sale
+    @Query(value = "select * from appointment where YEAR(finish_time) = :year", nativeQuery = true)
+    public List<Appointment> findByYear(@Param("year") int year);
+
+}

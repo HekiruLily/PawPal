@@ -1,0 +1,352 @@
+package com.cpt202.appointment_system.Services;
+
+import java.sql.Timestamp;
+import java.time.*;
+import java.util.*;
+import java.util.stream.Collectors;
+import javax.persistence.EntityManager;
+import javax.persistence.LockModeType;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import com.cpt202.appointment_system.Common.*;
+import com.cpt202.appointment_system.Models.*;
+import com.cpt202.appointment_system.Repositories.*;
+import static com.cpt202.appointment_system.Common.ApiException.require;
+
+@Service
+@Transactional(readOnly = true)
+public class BookingService {
+    @org.springframework.beans.factory.annotation.Autowired private FirebaseBridgeService firebase;
+    @org.springframework.beans.factory.annotation.Autowired private FirebaseBookingService firebaseBookings;
+    private final AppointmentRepo appointments;
+    private final PetRepo pets;
+    private final GroomerRepo groomers;
+    private final ServiceTypeRepo services;
+    private final NotificationService notifications;
+    private final EntityManager entities;
+    private final org.springframework.transaction.support.TransactionTemplate writes, reads;
+    public BookingService(AppointmentRepo appointments, PetRepo pets, GroomerRepo groomers,
+            ServiceTypeRepo services, NotificationService notifications, EntityManager entities, org.springframework.transaction.PlatformTransactionManager transactionManager) {
+        this.appointments = appointments; this.pets = pets; this.groomers = groomers;
+        this.services = services; this.notifications = notifications; this.entities = entities;
+        writes = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        writes.setTimeout(15);
+        reads = new org.springframework.transaction.support.TransactionTemplate(transactionManager); reads.setReadOnly(true);
+    }
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public Map<String, Object> quote(User user, BookingForm form) {
+        if (user.getFirebaseUid() != null) return totals(pricedItems(firebase.preview(user, form)));
+        return reads.execute(tx -> {
+            ownedPet(user, form.getPetId(), false);
+            return totals(selection(form.getServiceIds(), false));
+        });
+    }
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public Map<String, Object> availability(User user, LocalDate date, BookingForm form) {
+        FirebaseBridgeService.Selection prepared = firebase.prepare(user, form);
+        Map<String, Object> price = prepared == null ? quote(user, form) : totals(pricedItems(firebase.preview(form, prepared)));
+        List<Map<String, Object>> times = reads.execute(tx -> slots(user, date, form, prepared));
+        return Map.of("quote", price, "slots", times);
+    }
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public List<Map<String, Object>> slots(User user, LocalDate date, BookingForm form) {
+        FirebaseBridgeService.Selection prepared = firebase.prepare(user, form);
+        return reads.execute(status -> slots(user, date, form, prepared));
+    }
+    private List<Map<String, Object>> slots(User user, LocalDate date, BookingForm form, FirebaseBridgeService.Selection prepared) {
+        require(date != null && !date.isBefore(LocalDate.now(ApiViews.ZONE)), "Ngày phải từ hôm nay trở đi.");
+        Integer editing = form.getEditingAid();
+        if (editing != null) {
+            Appointment original = appointments.findById(editing)
+                    .orElseThrow(() -> new ApiException(404, "Không tìm thấy lịch hẹn."));
+            checkEditable(user, original, form);
+        }
+        Integer petId;
+        List<AppointmentItem> items;
+        if (prepared == null) { petId = ownedPet(user, form.getPetId(), false).getPid(); items = selection(form.getServiceIds(), false); }
+        else {
+            petId = null;
+            items = pricedItems(firebase.preview(form, prepared));
+        }
+        int duration = duration(items);
+        List<ScheduleEntry> existing = appointments.findSchedule(
+                Timestamp.from(date.atStartOfDay(ApiViews.ZONE).toInstant()),
+                Timestamp.from(date.plusDays(1).atStartOfDay(ApiViews.ZONE).toInstant()), Timestamp.from(Instant.now()));
+        if (prepared != null) {
+            String petKey = user.getFirebaseUid() + "/" + form.getFirebasePetId();
+            petId = existing.stream().filter(a -> petKey.equals(a.firebasePetKey())).map(ScheduleEntry::petId).findFirst().orElse(null);
+        }
+        List<Groomer> staff = groomers.findAll();
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (int minute = 480; minute + duration <= 1080; minute += 30) {
+            Instant start = date.atStartOfDay(ApiViews.ZONE).plusMinutes(minute).toInstant();
+            if (!start.isAfter(Instant.now())) continue;
+            Groomer chosen = available(staff, existing, form.getGroomerId(), petId, start,
+                    start.plusSeconds(duration * 60L), items.get(0).isVeterinary(), editing);
+            if (chosen != null) out.add(Map.of("startTime", start.atZone(ApiViews.ZONE).toOffsetDateTime(), "groomerId", chosen.getGid()));
+        }
+        return out;
+    }
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public Map<String, Object> create(User user, BookingForm form) {
+        return firebaseBookings.reserved(user, form, firebaseLock -> {
+            FirebaseBridgeService.Selection prepared = firebase.prepare(user, form);
+            return writes.execute(status -> create(user, form, prepared, firebaseLock));
+        });
+    }
+    private Map<String, Object> create(User user, BookingForm form, FirebaseBridgeService.Selection prepared, String firebaseLock) {
+        require(Integer.valueOf(0).equals(user.getType()), "Chỉ khách hàng được đặt lịch.");
+        require(user.getFirebaseUid() == null || user.getPhoneNumber() != null && user.getPhoneNumber().matches("[+0-9() .-]{7,20}"),
+                "Cập nhật số điện thoại trong hồ sơ trước khi đặt lịch.");
+        List<Groomer> staff = lockStaff(form.getGroomerId());
+        List<ScheduleEntry> existing = null;
+        if (prepared != null) {
+            // A losing request must not resync the whole catalog while holding the schedule lock.
+            List<AppointmentItem> preview = pricedItems(firebase.preview(form, prepared));
+            checkQuote(form, preview);
+            Instant previewStart = validTime(form.getStartTime(), duration(preview));
+            Instant previewEnd = previewStart.plusSeconds(duration(preview) * 60L);
+            Integer linkedPet = pets.findIdByFirebaseKey(user.getFirebaseUid() + "/" + form.getFirebasePetId());
+            List<ScheduleEntry> overlapping = appointments.lockScheduleEntries(Timestamp.from(previewStart), Timestamp.from(previewEnd), Timestamp.from(Instant.now()));
+            existing = overlapping;
+            if (available(staff, overlapping, form.getGroomerId(), linkedPet, previewStart, previewEnd, preview.get(0).isVeterinary(), null) == null)
+                throw new ApiException(409, "Khung giờ không còn nhân viên phù hợp hoặc thú cưng đã có lịch.");
+        }
+        List<ServiceType> synced = firebase.selection(user, form, prepared);
+        Pet pet = ownedPet(user, form.getPetId(), prepared == null);
+        List<AppointmentItem> items = synced == null ? selection(form.getServiceIds(), true) : pricedItems(synced);
+        checkQuote(form, items);
+        Instant start = validTime(form.getStartTime(), duration(items));
+        Instant end = start.plusSeconds(duration(items) * 60L);
+        // The schedule lock prevents changes between preview and catalog synchronization.
+        if (existing == null) existing = appointments.lockScheduleEntries(Timestamp.from(start), Timestamp.from(end), Timestamp.from(Instant.now()));
+        Groomer groomer = available(staff, existing, form.getGroomerId(), pet.getPid(), start, end, items.get(0).isVeterinary(), null);
+        if (groomer == null) throw new ApiException(409, "Khung giờ không còn nhân viên phù hợp hoặc thú cưng đã có lịch.");
+        Appointment a = new Appointment();
+        a.setFirebaseLockKey(firebaseLock);
+        a.setReference("PP-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase(Locale.ROOT));
+        a.setCreateTime(Timestamp.from(Instant.now())); a.setUser(user); a.setPet(pet); a.setPetName(pet.getName());
+        a.setGroomer(groomer); a.setStartTime(Timestamp.from(start)); a.setFinishTime(Timestamp.from(end));
+        applyItems(a, items); a.setStatus("pending");
+        appointments.saveAndFlush(a); notifications.changed(a);
+        return ApiViews.appointment(a);
+    }
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public Map<String, Object> edit(User user, Integer id, BookingForm form) {
+        return firebaseBookings.reserved(user, form, firebaseLock -> {
+            FirebaseBridgeService.Selection prepared = firebase.prepare(user, form);
+            return writes.execute(status -> edit(user, id, form, prepared, firebaseLock));
+        });
+    }
+    private Map<String, Object> edit(User user, Integer id, BookingForm form, FirebaseBridgeService.Selection prepared, String firebaseLock) {
+        List<Groomer> staff = lockStaff(form.getGroomerId());
+        Appointment a = locked(id);
+        checkEditable(user, a, form);
+        List<ServiceType> synced = firebase.selection(user, form, prepared);
+        firebaseBookings.releaseAfterCommit(a.getFirebaseLockKey()); a.setFirebaseLockKey(firebaseLock);
+        Pet pet = ownedPet(user, form.getPetId(), prepared == null);
+        List<AppointmentItem> items = synced == null ? selection(form.getServiceIds(), true) : pricedItems(synced);
+        checkQuote(form, items);
+        Instant start = validTime(form.getStartTime(), duration(items));
+        Instant end = start.plusSeconds(duration(items) * 60L);
+        Groomer g = available(staff, appointments.lockScheduleEntries(Timestamp.from(start), Timestamp.from(end), Timestamp.from(Instant.now())),
+                form.getGroomerId(), pet.getPid(), start, end, items.get(0).isVeterinary(), a.getAid());
+        if (g == null) throw new ApiException(409, "Khung giờ không còn trống.");
+        a.setPet(pet); a.setPetName(pet.getName()); a.setGroomer(g);
+        a.setStartTime(Timestamp.from(start)); a.setFinishTime(Timestamp.from(end)); applyItems(a, items);
+        a.setEditCount(1); appointments.flush(); notifications.changed(a); return ApiViews.appointment(a);
+    }
+    @Transactional
+    public Map<String, Object> cancel(User user, Integer id, Long version) {
+        groomers.lockSchedule();
+        Appointment a = locked(id); owned(user, a); checkVersion(a, version);
+        String status = AppointmentStatus.current(a);
+        Instant now = Instant.now();
+        require(AppointmentStatus.open(a) && a.getStartTime().toInstant().isAfter(now), "Lịch không còn được tự hủy.");
+        require(AppointmentStatus.canSelfCancel(status, a.getStartTime().toInstant(), now), "Lịch đã xác nhận cần báo hủy trước 24 giờ.");
+        a.setStatus("cancelled"); a.setCancelTime(Timestamp.from(Instant.now()));
+        firebaseBookings.releaseAfterCommit(a.getFirebaseLockKey());
+        appointments.flush(); notifications.changed(a); return ApiViews.appointment(a);
+    }
+    @Transactional
+    public Map<String, Object> transition(User manager, Integer id, String target, Integer groomerId, Long version) {
+        require(Integer.valueOf(1).equals(manager.getType()), "Cần quyền quản lý.");
+        List<Groomer> staff = lockStaff();
+        Appointment a = locked(id); checkVersion(a, version);
+        String current = AppointmentStatus.current(a);
+        String next = target == null ? current : AppointmentStatus.normalize(target);
+        boolean assignOnly = target == null && groomerId != null;
+        require((assignOnly && ("pending".equals(current) || "confirmed".equals(current)))
+                || ("pending".equals(current) && Set.of("confirmed", "rejected").contains(next))
+                || ("confirmed".equals(current) && Set.of("completed", "cancelled").contains(next)), "Không được chuyển trạng thái lịch như yêu cầu.");
+        if (assignOnly || "confirmed".equals(next)) {
+            require(a.getStartTime().toInstant().isAfter(Instant.now()), "Không phân công hoặc xác nhận lịch đã bắt đầu.");
+            Integer picked = groomerId == null ? a.getGroomer().getGid() : groomerId;
+            Groomer g = available(staff, appointments.lockScheduleEntries(a.getStartTime(), a.getFinishTime(), Timestamp.from(Instant.now())), picked,
+                    a.getPet().getPid(), a.getStartTime().toInstant(), a.getFinishTime().toInstant(), ApiViews.items(a).get(0).isVeterinary(), a.getAid());
+            if (g == null) throw new ApiException(409, "Nhân viên không phù hợp hoặc khung giờ bị trùng.");
+            a.setGroomer(g);
+        }
+        if ("completed".equals(next)) require(a.getFinishTime() != null && !a.getFinishTime().toInstant().isAfter(Instant.now()), "Chỉ hoàn thành sau giờ kết thúc.");
+        if ("cancelled".equals(next)) a.setCancelTime(Timestamp.from(Instant.now()));
+        a.setStatus(next);
+        if (!AppointmentStatus.open(a)) firebaseBookings.releaseAfterCommit(a.getFirebaseLockKey());
+        appointments.flush(); notifications.changed(a); return ApiViews.appointment(a);
+    }
+    public List<Map<String, Object>> list(User user, boolean manager, String status, String query) {
+        return list(user, manager, status, query, null, null);
+    }
+    public List<Map<String, Object>> list(User user, boolean manager, String status, String query, Integer page, Integer size) {
+        return list(user, manager, status, query, page, size, "all");
+    }
+    public List<Map<String, Object>> list(User user, boolean manager, String status, String query, Integer page, Integer size, String view) {
+        require((page == null && size == null) || page != null && size != null && page >= 0 && page <= 100000 && size >= 1 && size <= 100,
+                "page từ 0 đến 100000, size từ 1 đến 100; cần truyền cả hai.");
+        String q = com.cpt202.appointment_system.Utils.TextUtil.search(query);
+        require(Set.of("all", "upcoming", "history", "today", "agenda").contains(view), "Nhóm lịch không hợp lệ.");
+        String filter = status == null || status.isBlank() || "all".equals(status) ? null : AppointmentStatus.normalize(status);
+        Timestamp now = Timestamp.from(Instant.now());
+        var direction = Set.of("upcoming", "agenda").contains(view)
+                ? org.springframework.data.domain.Sort.Direction.ASC : org.springframework.data.domain.Sort.Direction.DESC;
+        org.springframework.data.domain.Sort order = org.springframework.data.domain.Sort.by(direction, "startTime", "aid");
+        LocalDate day = LocalDate.now(ApiViews.ZONE);
+        Timestamp dayStart = Timestamp.from(day.atStartOfDay(ApiViews.ZONE).toInstant());
+        Timestamp dayEnd = Timestamp.from(day.plusDays(1).atStartOfDay(ApiViews.ZONE).toInstant());
+        if (q.isEmpty()) {
+            var pageable = page == null ? org.springframework.data.domain.Pageable.unpaged() : org.springframework.data.domain.PageRequest.of(page, size, order);
+            // Unpaged requests preserve the existing API. New callers can bound results with page/size.
+            List<Appointment> rows = appointments.findVisibleInWindow(manager ? null : user.getUid(), filter, now, view, dayStart, dayEnd, pageable);
+            if (page == null) {
+                Comparator<Appointment> comparator = Comparator.comparing(Appointment::getStartTime).thenComparing(Appointment::getAid);
+                rows.sort(direction.isAscending() ? comparator : comparator.reversed());
+            }
+            return rows.stream().map(ApiViews::appointment).collect(Collectors.toList());
+        }
+        // Keep accent-insensitive Vietnamese search across H2/MySQL; scan bounded SQL batches until the requested page is filled.
+        List<Map<String,Object>> result = new ArrayList<>(); long skip = page == null ? 0 : (long)page * size;
+        for (int batch = 0; ; batch++) {
+            List<Appointment> rows = appointments.findVisibleInWindow(manager ? null : user.getUid(), filter, now, view, dayStart, dayEnd,
+                    org.springframework.data.domain.PageRequest.of(batch, 100, order));
+            for (Appointment a : rows) {
+                String text = String.valueOf(a.getAid()) + " " + a.getReference() + " " + a.getUser().getUsername() + " " + a.getUser().getName() + " "
+                        + (a.getPetName() == null ? a.getPet().getName() : a.getPetName()) + " " + ApiViews.serviceNames(a);
+                if (!com.cpt202.appointment_system.Utils.TextUtil.search(text).contains(q)) continue;
+                if (skip > 0) { skip--; continue; }
+                result.add(ApiViews.appointment(a));
+                if (size != null && result.size() == size) return result;
+            }
+            if (rows.size() < 100) return result;
+        }
+    }
+    public Map<String, Object> detail(User user, Integer id) {
+        Appointment a = appointments.findById(id).orElseThrow(() -> new ApiException(404, "Không tìm thấy lịch hẹn."));
+        if (!Integer.valueOf(1).equals(user.getType())) owned(user, a);
+        return ApiViews.appointment(a);
+    }
+    private List<Groomer> lockStaff() {
+        return lockStaff(null);
+    }
+    private List<Groomer> lockStaff(Integer picked) {
+        List<Groomer> staff = groomers.lockSchedule();
+        // Keep the shared schedule lock; only the explicitly selected staff is used by availability.
+        staff.stream().filter(g -> picked == null || picked.equals(g.getGid()))
+                .forEach(g -> entities.refresh(g, LockModeType.PESSIMISTIC_WRITE));
+        return staff;
+    }
+    private Appointment locked(Integer id) {
+        Appointment a = entities.find(Appointment.class, id, LockModeType.PESSIMISTIC_WRITE);
+        if (a == null) throw new ApiException(404, "Không tìm thấy lịch hẹn.");
+        entities.refresh(a, LockModeType.PESSIMISTIC_WRITE); return a;
+    }
+    private void checkEditable(User user, Appointment a, BookingForm form) {
+        owned(user, a); checkVersion(a, form.getVersion());
+        require("pending".equals(AppointmentStatus.current(a)), "Chỉ sửa lịch đang chờ xác nhận.");
+        require(a.getEditCount() == null || a.getEditCount() < 1, "Mỗi lịch chỉ được sửa một lần.");
+    }
+    private void owned(User user, Appointment a) {
+        if (!user.getUid().equals(a.getUser().getUid())) throw new ApiException(404, "Không tìm thấy lịch hẹn.");
+    }
+    private Pet ownedPet(User user, Integer id, boolean lock) {
+        require(id != null, "Chọn thú cưng.");
+        Pet pet = (lock ? pets.lockById(id) : pets.findById(id)).orElseThrow(() -> new ApiException(404, "Không tìm thấy thú cưng."));
+        if (!user.getUid().equals(pet.getUser().getUid()) || Boolean.TRUE.equals(pet.getDeleted())
+                || "".equals(pet.getType())) throw new ApiException(404, "Không tìm thấy thú cưng.");
+        return pet;
+    }
+    private List<AppointmentItem> selection(List<Integer> ids, boolean lock) {
+        require(ids != null && !ids.isEmpty() && ids.size() <= 20 && ids.stream().allMatch(Objects::nonNull), "Chọn từ 1 đến 20 dịch vụ.");
+        require(new HashSet<>(ids).size() == ids.size(), "Không chọn trùng dịch vụ.");
+        List<ServiceType> selected = new ArrayList<>();
+        for (Integer id : ids.stream().sorted().collect(Collectors.toList())) {
+            ServiceType s = lock ? entities.find(ServiceType.class, id, LockModeType.PESSIMISTIC_READ) : services.findById(id).orElse(null);
+            require(s != null && !Boolean.FALSE.equals(s.getActive()), "Dịch vụ không tồn tại hoặc đã tạm ngưng.");
+            if (lock) entities.refresh(s, LockModeType.PESSIMISTIC_READ);
+            require(!Boolean.FALSE.equals(s.getActive()), "Dịch vụ đã tạm ngưng.");
+            selected.add(s);
+        }
+        Set<Integer> included = new HashSet<>();
+        for (ServiceType s : selected) {
+            Set<Integer> covered = new HashSet<>(); covered.add(s.getSid()); covered.addAll(s.getPackageItems());
+            require(Collections.disjoint(included, covered), "Dịch vụ đã có trong gói trọn gói."); included.addAll(covered);
+        }
+        return pricedItems(selected);
+    }
+    private List<AppointmentItem> pricedItems(List<ServiceType> selected) {
+        List<AppointmentItem> items = new ArrayList<>();
+        for (ServiceType s : selected) {
+            require(s.getBasicPrice() != null && s.getBasicPrice() > 0 && s.getServiceTime() != null
+                    && s.getServiceTime() >= 5 && s.getServiceTime() <= 600, "Giá hoặc thời lượng dịch vụ không hợp lệ.");
+            AppointmentItem item = new AppointmentItem(); item.setServiceId(s.getSid()); item.setServiceName(s.getServiceName());
+            item.setFirebaseServiceId(s.getFirebaseKey());
+            item.setPrice(s.getBasicPrice()); item.setDuration(s.getServiceTime());
+            item.setVeterinary(Boolean.TRUE.equals(s.getVeterinary()) || "Sức khỏe".equals(s.getCategory()));
+            LocalDate today = LocalDate.now(ApiViews.ZONE);
+            int percent = s.getDiscountPercent() == null ? 0 : s.getDiscountPercent();
+            if (percent > 0 && s.getPromotionStart() != null && s.getPromotionEnd() != null
+                    && !today.isBefore(s.getPromotionStart()) && !today.isAfter(s.getPromotionEnd())) item.setDiscount(item.getPrice() * percent / 100);
+            items.add(item);
+        }
+        require(items.stream().allMatch(i -> i.isVeterinary() == items.get(0).isVeterinary()), "Đặt khám thú y ở một lịch riêng.");
+        require(duration(items) <= 600, "Tổng thời lượng không được vượt 600 phút.");
+        return items;
+    }
+    private Map<String, Object> totals(List<AppointmentItem> items) {
+        long subtotal = items.stream().mapToLong(AppointmentItem::getPrice).sum();
+        long discount = items.stream().mapToLong(AppointmentItem::getDiscount).sum();
+        return Map.of("items", items, "subtotal", subtotal, "discount", discount, "totalPrice", subtotal - discount, "durationMinutes", duration(items));
+    }
+    private int duration(List<AppointmentItem> items) { return items.stream().mapToInt(AppointmentItem::getDuration).sum(); }
+    private void checkQuote(BookingForm form, List<AppointmentItem> items) {
+        require(form.getExpectedTotal() != null && form.getExpectedDuration() != null, "Cần gửi expectedTotal và expectedDuration từ báo giá đã xem.");
+        Map<String,Object> current = totals(items);
+        if (!form.getExpectedTotal().equals(current.get("totalPrice")) || form.getExpectedDuration() != duration(items)
+                || form.getExpectedDiscount() != null && !form.getExpectedDiscount().equals(current.get("discount")))
+            throw new ApiException(409, "Giá, thời lượng hoặc ưu đãi vừa thay đổi. Vui lòng xem lại báo giá.");
+    }
+    private Instant validTime(OffsetDateTime value, int duration) {
+        require(value != null, "Chọn giờ bắt đầu có múi giờ.");
+        ZonedDateTime local = value.atZoneSameInstant(ApiViews.ZONE);
+        require(local.getSecond() == 0 && local.getNano() == 0 && local.getMinute() % 30 == 0, "Khung bắt đầu cách nhau 30 phút.");
+        require(local.getHour() >= 8 && !local.plusMinutes(duration).toLocalDate().isAfter(local.toLocalDate())
+                && !local.plusMinutes(duration).toLocalTime().isAfter(LocalTime.of(18, 0)), "Giờ hoạt động từ 08:00 đến 18:00.");
+        require(value.toInstant().isAfter(Instant.now()), "Lịch phải ở tương lai."); return value.toInstant();
+    }
+    private Groomer available(List<Groomer> staff, List<ScheduleEntry> existing, Integer picked, Integer petId,
+            Instant start, Instant end, boolean veterinary, Integer skip) {
+        List<ScheduleEntry> busy = existing.stream().filter(a -> !Objects.equals(a.aid(), skip)
+                && a.startTime().toInstant().isBefore(end) && a.finishTime().toInstant().isAfter(start)).collect(Collectors.toList());
+        if (busy.stream().anyMatch(a -> Objects.equals(a.petId(), petId))) return null;
+        return staff.stream().filter(g -> picked == null || picked.equals(g.getGid())).filter(g -> !Boolean.FALSE.equals(g.getAcceptingAppointments()))
+                .filter(g -> (Boolean.TRUE.equals(g.getVeterinary()) || "Bác sĩ thú y".equalsIgnoreCase(g.getTitle())) == veterinary)
+                .sorted(Comparator.comparing(Groomer::getGid)).filter(g -> busy.stream().noneMatch(a -> a.groomerId().equals(g.getGid()))).findFirst().orElse(null);
+    }
+    private void applyItems(Appointment a, List<AppointmentItem> items) {
+        a.getItems().clear(); a.getItems().addAll(items);
+        a.setServiceType(services.getReferenceById(items.get(0).getServiceId()));
+        Map<String, Object> t = totals(items); a.setSubtotal((Long)t.get("subtotal")); a.setDiscount((Long)t.get("discount"));
+        a.setTotalprice(((Long)t.get("totalPrice")).doubleValue()); a.setDurationMinutes(duration(items));
+    }
+    private void checkVersion(Appointment a, Long version) {
+        if (version == null || !Objects.equals(a.getVersion(), version)) throw new ApiException(409, "Lịch vừa thay đổi. Hãy tải lại phiên bản mới nhất.");
+    }
+}

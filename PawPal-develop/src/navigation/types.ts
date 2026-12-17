@@ -1,0 +1,56 @@
+import type {
+  CompositeScreenProps,
+  NavigatorScreenParams,
+} from '@react-navigation/native';
+import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { Appointment } from '../api/appointmentApi';
+
+export type BookingParams = {
+  edit?: Appointment;
+  serviceId?: string;
+  groomerId?: number;
+  reset?: number;
+};
+export type CustomerTabParamList = {
+  Home: undefined;
+  Services: undefined;
+  Booking: BookingParams | undefined;
+  Appointments: { history?: boolean; request?: number } | undefined;
+  Pets: undefined;
+};
+export type ManagerTabParamList = {
+  Overview: undefined;
+  Appointments:
+    | { pending?: boolean; today?: boolean; request?: number }
+    | undefined;
+  Services: undefined;
+  Groomers: undefined;
+  Account: undefined;
+};
+export type RootStackParamList = {
+  Login: undefined;
+  Register: undefined;
+  ResetPassword: undefined;
+  Customer: NavigatorScreenParams<CustomerTabParamList> | undefined;
+  Manager: NavigatorScreenParams<ManagerTabParamList> | undefined;
+  BookingSuccess: { appointment: Appointment; edited?: boolean };
+  Profile: undefined;
+  Intro: undefined;
+  Notifications: undefined;
+  Users: undefined;
+  Reports: undefined;
+  Feedback: undefined;
+};
+export type CustomerScreenProps<T extends keyof CustomerTabParamList> =
+  CompositeScreenProps<
+    BottomTabScreenProps<CustomerTabParamList, T>,
+    NativeStackScreenProps<RootStackParamList>
+  >;
+export type ManagerScreenProps<T extends keyof ManagerTabParamList> =
+  CompositeScreenProps<
+    BottomTabScreenProps<ManagerTabParamList, T>,
+    NativeStackScreenProps<RootStackParamList>
+  >;
+export type RootScreenProps<T extends keyof RootStackParamList> =
+  NativeStackScreenProps<RootStackParamList, T>;
