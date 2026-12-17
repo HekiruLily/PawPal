@@ -42,6 +42,16 @@ public class LegacyDataMigration implements ApplicationRunner {
             }
             return null;
         });
+        // Only local legacy databases are migrated. Never interpret Firebase sentinel values as passwords.
+        var encoder = new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder();
+        jdbc.query("select uid, password from `user` where firebase_uid is null and password not like '$2%'",
+                (org.springframework.jdbc.core.RowCallbackHandler) row -> {
+                    String old = row.getString(2);
+                    if (old == null || old.isBlank() || old.startsWith("!") || old.startsWith("$")
+                            || old.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72) return;
+                    jdbc.update("update `user` set password = ? where uid = ? and firebase_uid is null and password = ?",
+                            encoder.encode(old), row.getInt(1), old);
+                });
         jdbc.update("update appointment set version = 0 where version is null");
         for (Appointment a : appointments.findAll()) {
             if (a.getReference() == null) a.setReference("PP-" + a.getAid());

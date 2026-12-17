@@ -18,10 +18,22 @@ class LoginServiceTest {
     @Mock UserRepo users;
     @InjectMocks LoginService login;
     private User customer() { User u = new User("customer", "password", 0); u.setEmail("customer@example.com"); return u; }
-    @Test void successfulLegacyLoginUpgradesPasswordHash() {
+    @Test void plaintextCannotBeUsedToSignIn() {
         User u = customer(); when(users.lockByUsername("customer")).thenReturn(Optional.of(u));
+        assertEquals(2, login.loginUser("customer", "password"));
+    }
+    @Test void bcryptLoginAcceptsOnlyMatchingPassword() {
+        User u = customer(); u.setPassword(login.hash("password")); when(users.lockByUsername("customer")).thenReturn(Optional.of(u));
         assertEquals(0, login.loginUser("customer", "password"));
         assertTrue(new BCryptPasswordEncoder().matches("password", u.getPassword()));
+    }
+    @Test void bcryptRejectsOverlongAndBlankInput() {
+        String max = "a".repeat(72);
+        User u = customer(); u.setPassword(login.hash(max));
+        when(users.lockByUsername("customer")).thenReturn(Optional.of(u));
+        assertEquals(2, login.loginUser("customer", max + "b"));
+        assertEquals(0, login.loginUser("customer", max));
+        assertThrows(ApiException.class, () -> login.hash(" ".repeat(12)));
     }
     @Test void wrongPasswordsLockAfterThreeAttempts() {
         User u = customer(); when(users.lockByUsername("customer")).thenReturn(Optional.of(u));
@@ -39,6 +51,6 @@ class LoginServiceTest {
     }
     @Test void shortPasswordCannotBeRegistered() { User u = customer(); u.setPassword("short"); assertThrows(ApiException.class, () -> login.registerUser(u)); verify(users, never()).save(any()); }
     @Test void emailLoginReturnsServerRole() {
-        User u = customer(); u.setType(1); when(users.lockByEmail(u.getEmail())).thenReturn(Optional.of(u)); assertEquals(1, login.loginUser(u.getEmail(), "password"));
+        User u = customer(); u.setType(1); u.setPassword(login.hash("password")); when(users.lockByEmail(u.getEmail())).thenReturn(Optional.of(u)); assertEquals(1, login.loginUser(u.getEmail(), "password"));
     }
 }

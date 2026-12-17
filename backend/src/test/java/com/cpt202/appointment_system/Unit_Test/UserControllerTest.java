@@ -19,7 +19,7 @@ class UserControllerTest {
     @Autowired UserRepo users;
     @Test void profileDoesNotExposePasswordAndForgedSessionRoleDoesNotGrantManagerAccess() throws Exception {
         User u = users.save(new User("profile_" + UUID.randomUUID().toString().substring(0,8), "password", 0));
-        MockHttpSession session = new MockHttpSession(); session.setAttribute("user", u.getUsername()); session.setAttribute("role", 1);
+        MockHttpSession session = new MockHttpSession(); com.cpt202.appointment_system.Services.SessionService.bind(session, u); session.setAttribute("role", 1);
         mvc.perform(get("/customer/api/profile").session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.data.role").value("customer")).andExpect(jsonPath("$.data.password").doesNotExist());
         mvc.perform(get("/maintain/api/users").session(session)).andExpect(status().isForbidden());
     }

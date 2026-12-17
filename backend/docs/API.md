@@ -25,7 +25,14 @@ Backend giữ cấu trúc Java hiện hữu: `Common/`, `Config/`, `Controllers/
 
 Các API mật khẩu ở bảng này dành cho tài khoản SQL cũ. Mobile đăng ký/đăng nhập/reset bằng Firebase SDK; không cần gọi login SQL trước khi đặt lịch. Client không thể tự ghi `firebaseUid` qua register. Nếu email SQL đã tồn tại nhưng chưa có UID, liên kết tự động bị chặn (409), cần quy trình quản trị.
 
-Mật khẩu mới tối thiểu 8 ký tự và tối đa 72 byte UTF-8; lưu BCrypt. Tài khoản cũ được nâng từ mật khẩu rõ sang BCrypt khi đăng nhập đúng. Ba lần sai khóa 15 phút. Mã reset tồn tại 10 phút, dùng một lần, tối đa 5 lần thử và gửi cách nhau ít nhất 60 giây. Cần cấu hình SMTP để dùng chức năng gửi mã.
+Mật khẩu mới tối thiểu 8 ký tự và tối đa 72 byte UTF-8; lưu BCrypt. Đăng nhập SQL chỉ chấp nhận BCrypt. Khi khởi động ngoài profile online, LegacyDataMigration chuyển mật khẩu cũ chưa băm của tài khoản SQL sang BCrypt. Giá trị trống, bắt đầu bằng ! hoặc $ hay dài hơn 72 byte không tự chuyển đổi. Nếu không đăng nhập được, dùng quy trình đặt lại mật khẩu. Profile online không tự sửa dữ liệu. Ba lần sai khóa 15 phút. Mã reset tồn tại 10 phút, dùng một lần, tối đa 5 lần thử và gửi cách nhau ít nhất 60 giây. Cần cấu hình SMTP để dùng chức năng gửi mã.
+
+### Phiên đăng nhập và giới hạn truy cập
+
+- Sau đăng nhập web/API hoặc đăng ký web thành công, server thay mã phiên. Phiên SQL được đối chiếu với mã tài khoản, quyền và dấu kiểm tra mật khẩu hiện hành trên mỗi yêu cầu được bảo vệ. Đổi quyền hoặc mật khẩu sẽ làm phiên cũ mất hiệu lực ở lần truy cập tiếp theo. Đăng nhập lại sau khi nâng cấp. Tài khoản Firebase sử dụng token và quyền đọc từ RTDB.
+- Quyền quản lý được khai báo bằng `@ManagerOnly` trên controller hoặc phương thức. Khi thêm chức năng quản lý, gắn khai báo này và kiểm tra quyền, chủ sở hữu ở nghiệp vụ tương ứng. Không dùng vai trò gửi từ app để phân quyền.
+- Mỗi tiến trình có cửa sổ 60 giây. Mặc định `pawpal.rate.ip` là 300 yêu cầu controller/IP, `pawpal.rate.account` là 180 yêu cầu bảo vệ/tài khoản và `pawpal.rate.auth` là 20 yêu cầu xác thực công khai/IP (gồm kiểm tra tên, email, đăng nhập, đăng ký và đặt lại mật khẩu). Khi quá giới hạn, HTTP 429 kèm `Retry-After` tính bằng giây. Khóa tài khoản do sai mật khẩu là cơ chế riêng.
+- Có thể cấu hình bằng PAWPAL_RATE_IP, PAWPAL_RATE_ACCOUNT và PAWPAL_RATE_AUTH. Bộ đếm chỉ áp dụng trong từng JVM, đặt lại khi khởi động. IP lấy từ địa chỉ kết nối. Nếu chạy sau proxy cần cấu hình proxy tin cậy và giới hạn chung tại điểm vào. Các lệnh gọi Firebase trực tiếp từ ứng dụng không đi qua giới hạn này.
 
 ## Khách hàng
 

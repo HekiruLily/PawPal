@@ -1,5 +1,6 @@
 package com.cpt202.appointment_system.Controllers;
 
+import com.cpt202.appointment_system.intercepter.AuthenticationInterceptor.ManagerOnly;
 import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,6 +11,7 @@ import com.cpt202.appointment_system.Services.UserService;
 
 @RestController
 @RequestMapping("/maintain")
+@ManagerOnly
 public class ManagerController {
     @Autowired private com.cpt202.appointment_system.Services.SessionService sessions;
     @Autowired private com.cpt202.appointment_system.Services.CatalogService catalog;

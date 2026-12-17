@@ -19,18 +19,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 @RequestMapping("/appointment-system")
 public class 接口Personal {
 
+    @Autowired private com.cpt202.appointment_system.Services.SessionService sessions;
+
     @GetMapping("/profile")
     public String showUserProfile(HttpSession session, Model model) {
-        // 检查用户是否已登录
-        String username = (String) session.getAttribute("user");
-        if (username == null) {
-            // 如果用户未登录，重定向到登录页面
-            return "appointment-system";
-        }
-
-        // 将用户名添加到模型，以便在页面中显示
-        model.addAttribute("username", username);
-
+        model.addAttribute("username", sessions.user(session).getUsername());
         // 返回个人主页模板
         return "Signup_profile";
     }

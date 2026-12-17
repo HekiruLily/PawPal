@@ -243,7 +243,11 @@ class FirebaseBridgeIntegrationTest {
         manager = false;
         mvc.perform(get("/maintain/api/groomers").header("Authorization", "Bearer valid")).andExpect(status().isForbidden());
         User admin = users.save(new User("sql-admin", "secret-password", 1));
-        MockHttpSession cookie = new MockHttpSession(); cookie.setAttribute("user", admin.getUsername());
+        MockHttpSession cookie = new MockHttpSession(); SessionService.bind(cookie, admin);
+        var page = mvc.perform(get("/appointment-system/profile").session(cookie)
+                .header("Authorization", "Bearer valid")).andExpect(status().isOk()).andReturn();
+        assertEquals(users.findByFirebaseUid("alice").orElseThrow().getUsername(),
+                page.getModelAndView().getModel().get("username"));
         mvc.perform(get("/maintain/api/groomers").session(cookie).header("Authorization", "Bearer invalid")).andExpect(status().isUnauthorized());
         mvc.perform(get("/maintain/api/groomers").session(cookie).header("Authorization", "Bearer valid")).andExpect(status().isForbidden());
     }

@@ -1,4 +1,5 @@
 package com.cpt202.appointment_system.Controllers;
+import com.cpt202.appointment_system.intercepter.AuthenticationInterceptor.ManagerOnly;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -15,6 +16,7 @@ import com.cpt202.appointment_system.Models.Groomer;
 import com.cpt202.appointment_system.Services.GroomerService;
 
 @Controller
+@ManagerOnly
 public class TestController {
 //SQZ And WJT
 //Try to connect front end and back end

@@ -1,5 +1,6 @@
 package com.cpt202.appointment_system.Controllers;
 
+import com.cpt202.appointment_system.intercepter.AuthenticationInterceptor.ManagerOnly;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -41,11 +42,13 @@ public class GroomerController {
         
     // }
 
+    @ManagerOnly
     @GetMapping("/manager/groomerList/view")
     public Result<?> viewGroomer_M(@RequestParam Integer gid){
         return groomerService.viewOneGroomer(gid);
     }
 
+    @ManagerOnly
     @GetMapping("/manager/groomerList/search")
     public Result<?> searchGroomerById_M(@RequestParam Integer gid){
         return groomerService.searchGroomerByFullID_M(gid);
@@ -56,6 +59,7 @@ public class GroomerController {
     //     return groomerService.addGroomer_M(groomer);
     // }
 
+    @ManagerOnly
     @PostMapping("/manager/groomerList/edit")
     public void editGrommer_M(@RequestBody Groomer groomer){
         groomerService.editGroomer_M(groomer);

@@ -1,5 +1,6 @@
 package com.cpt202.appointment_system.Controllers;
 
+import com.cpt202.appointment_system.intercepter.AuthenticationInterceptor.ManagerOnly;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -25,7 +26,6 @@ import com.cpt202.appointment_system.Models.Groomer;
 import com.cpt202.appointment_system.Models.Pet;
 import com.cpt202.appointment_system.Models.User;
 import com.cpt202.appointment_system.Repositories.AppointmentRepo;
-import com.cpt202.appointment_system.Repositories.UserRepo;
 import com.cpt202.appointment_system.Services.AppointmentService;
 import com.cpt202.appointment_system.Services.GroomerService;
 import com.cpt202.appointment_system.Services.PetService;
@@ -62,7 +62,7 @@ public class AppointmentWebController {
     private AppointmentRepo appointmentRepo;
 
     @Autowired
-    private UserRepo userRepo;
+    private com.cpt202.appointment_system.Services.SessionService sessions;
 
     @Autowired
     private PetRepo petRepo;
@@ -86,16 +86,19 @@ public class AppointmentWebController {
     @Autowired
     private EmailService emailService;
 
+    @ManagerOnly
     @GetMapping("/manager/appointmentList/search/customername")
     public List<Appointment> getAppointmentByName(@RequestParam String customerName) {
         return appointmentService.getAppointmentBy_CName(customerName);
     }
 
+    @ManagerOnly
     @GetMapping("/manager/appointmentList/search/service")
     public List<Appointment> getAppointmentByService(@RequestParam String service) {
         return appointmentService.getAppointmentBy_Service(service);
     }
 
+    @ManagerOnly
     @GetMapping("/manager/appointmentList/search/grommer")
     public List<Appointment> getAppointmentByGrommer(@RequestParam String groomerName) {
         return appointmentService.getAppointmentBy_GroomerName(groomerName);
@@ -108,6 +111,7 @@ public class AppointmentWebController {
     // appointmentService.getAppointmentList_M();
     // // model.addAttribute("appointmentList", appointmentList);
     // }
+    @ManagerOnly
     @GetMapping("/manager/appointmentList")
     public String getAllAppointment_M(Model model) {// capable of convert a string into object
         // model.addAttribute("appointmentList",
@@ -149,12 +153,14 @@ public class AppointmentWebController {
         return "allAppointments";
     }
 
+    @ManagerOnly
     @GetMapping("/manager/appointmentList/search")
     public String appointmentSearch(Model model) {
         model.addAttribute("keyword", new String());
         return "allAppointments";
     }
 
+    @ManagerOnly
     @PostMapping("/manager/appointmentList/search")
     public String appointmentSearchBykey(Model model, @RequestParam("keyword") String keyword) {
         model.addAttribute("appointmentList", appointmentService.appointmentSearch(keyword));
@@ -181,8 +187,7 @@ public class AppointmentWebController {
     @GetMapping("/appoint")
     public String makeappointment(HttpSession session, Model model) {
 
-        String username = (String) session.getAttribute("user");
-        User user = userRepo.findByUsername(username);
+        User user = sessions.customer(session);
 
         List<Pet> petList = petService.listAllPets(user);
         List<Pet> petShown = new ArrayList<>();
@@ -197,11 +202,6 @@ public class AppointmentWebController {
         model.addAttribute("petList", petShown);
         model.addAttribute("number", petList.size());
         model.addAttribute("pet", new Pet());
-        // 检查用户是否已登录
-        if (username == null) {
-            // 如果用户未登录，重定向到登录页面
-            return "redirect:/appointment-system";
-        }
         // save groomer list to the model
         model.addAttribute("appointmentForm", new AppointmentForm());
         List<Groomer> gList = groomerService.listAllGroomers();

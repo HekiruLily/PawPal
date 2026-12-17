@@ -1,5 +1,6 @@
 package com.cpt202.appointment_system.Controllers;
 
+import com.cpt202.appointment_system.intercepter.AuthenticationInterceptor.ManagerOnly;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,7 +25,6 @@ import com.cpt202.appointment_system.Models.Pet;
 import com.cpt202.appointment_system.Models.User;
 import com.cpt202.appointment_system.Repositories.AppointmentRepo;
 import com.cpt202.appointment_system.Repositories.PetRepo;
-import com.cpt202.appointment_system.Repositories.UserRepo;
 import com.cpt202.appointment_system.Services.AppointmentService;
 import com.cpt202.appointment_system.Services.PetService;
 import com.cpt202.appointment_system.Services.UserService;
@@ -58,8 +58,6 @@ public class UserController {
     @Autowired
     private AppointmentRepo appointmentRepo;
     
-    @Autowired
-    private UserRepo userRepo;
 
    
 
@@ -70,6 +68,7 @@ public class UserController {
      */
 
     // Manager can view all of customers
+    @ManagerOnly
     @GetMapping("/manager/customerList")
     public String ViewCustomerList_M(Model model) {
         List<User> users = userService.listAllCustomers_M();
@@ -84,6 +83,7 @@ public class UserController {
     // }
 
     // Manager can view customer detail
+    @ManagerOnly
     @GetMapping("/manager/customerList/view")
     public Result<?> viewCustomer(@RequestParam Integer uid) {
         return userService.viewOneCustomer_M(uid);
@@ -140,8 +140,7 @@ public class UserController {
     
     @GetMapping("/profile")
     public String getProfilePage(Model model, HttpSession session){
-        String username = (String) session.getAttribute("user");
-        User user = userRepo.findByUsername(username);
+        User user = sessions.customer(session);
         
         List<Appointment> appointmentList = appointmentRepo.findByUser(user);
 
@@ -153,8 +152,7 @@ public class UserController {
     
     @PostMapping("/profile/search")
     public String appointmentSearchByPetname(Model model, @RequestParam("SearchKey") String keyword, HttpSession session) {
-        String username = (String) session.getAttribute("user");
-        User user = userRepo.findByUsername(username);
+        User user = sessions.customer(session);
         Integer uid = user.getUid();
         List<Appointment> appointmentList = appointmentRepo.findByUid(uid);
         List<Appointment> resultList = new ArrayList<>();
@@ -180,8 +178,7 @@ public class UserController {
 
     @GetMapping("/profile/account")
     public String getAccountPage(Model model, HttpSession session){
-        String username = (String) session.getAttribute("user");
-        User user = userRepo.findByUsername(username);
+        User user = sessions.customer(session);
 
         model.addAttribute("user", user);
         model.addAttribute("newUser", new User());
@@ -192,13 +189,17 @@ public class UserController {
     @PostMapping("/profile/account/edit")
     public String modifyAccount(HttpSession session, @ModelAttribute("newUser") User user, Model model, MultipartFile file){
 
-        String oldUsername = (String) session.getAttribute("user");
-        Integer uid = userRepo.findByUsername(oldUsername).getUid();
-        user.setUid(uid);
-
-        Integer code = userService.editAccount_C(file, user);
-        session.setAttribute("user", user.getUsername());
-
+        User actor = sessions.customer(session);
+        if (actor.getFirebaseUid() != null)
+            throw new com.cpt202.appointment_system.Common.ApiException(403, "Tài khoản Firebase cần cập nhật qua Firebase.");
+        boolean changingPassword = user.getPassword() != null && !user.getPassword().isBlank();
+        if (userService.editAccount_C(file, user) == 0) {
+            if (changingPassword) {
+                session.invalidate();
+                return "redirect:/appointment-system";
+            }
+            session.setAttribute("user", user.getUsername());
+        }
         return "redirect:/customer/profile/account";
 
     }

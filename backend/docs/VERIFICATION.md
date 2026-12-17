@@ -241,3 +241,13 @@ Hai backend Spring Boot chạy cùng phiên bản trên một máy, mỗi tiến
 | Lâu nhất | 8,84 s | 6,67 s | 24,5% |
 
 Cả 8 lượt đều có đúng một HTTP 200 và bốn HTTP 409. Trong 20 yêu cầu bản mới, 12 yêu cầu trùng bị chặn tại tiến trình trước khi ghi khóa Firebase. Đây là tình huống một tài khoản gửi lặp, chưa đo 5 khách hàng khác nhau. Khóa MySQL vẫn xử lý tranh chấp giữa hai tiến trình. Kiểm tra độc lập xác nhận 8 mã lịch thử đều đã hủy, đã xóa hai hồ sơ QA và khóa tương ứng trên Firebase. Maven chạy 115 bài kiểm thử thành công, gồm gửi lại sau lỗi ghi Firebase.
+
+## Giai đoạn 6 — bảo mật backend, 17/12/2026
+
+Maven package trên bản cuối chạy 122 bài kiểm thử thành công, không bỏ qua bài nào. Bộ tự động dùng H2 và mô phỏng các dịch vụ bên ngoài. Các kiểm tra gồm chuyển mật khẩu SQL cũ sang BCrypt khi khởi động cục bộ, từ chối mật khẩu chưa băm khi đăng nhập, đặt lại mật khẩu bằng mã thử, thu hồi phiên sau đổi quyền, thay ID phiên web, xử lý cookie SQL đồng thời với token Firebase và giới hạn theo IP/tài khoản.
+
+Đã chạy Spring Boot local với profile online, MySQL qua TLS và Firebase thật. Tài khoản SQL tạm đăng ký với vai trò khách hàng, hai phiên mất quyền sau đổi mật khẩu, đăng nhập lại và đăng xuất thành công. Đã thử CRUD thú cưng SQL, hồ sơ Firebase, kiểm tra quyền chủ lịch và quyền quản lý, nhân viên, dịch vụ, báo giá, giờ trống, tạo/sửa/phân công/xác nhận/hủy lịch, thông báo, năm trang quản lý web, dashboard 7/30/toàn kỳ, đối chiếu báo cáo JSON và CSV. Sau khi thu hồi vai trò Firebase, token cũ bị từ chối truy cập quản lý.
+
+Luồng cloud chính chạy trên bản trước chỉnh sửa cuối của ba trang web cũ. Bản cuối kiểm tra riêng ba trang này qua Firebase thật, quyền 403 và phản hồi 429 kèm Retry-After với ngưỡng thử 4 yêu cầu/tài khoản và 3 yêu cầu xác thực/IP. Không gửi email SMTP thật, không chạy lại Android, Cloudinary hoặc kiểm thử tải phân tán trong đợt này.
+
+Công cụ dọn QA dừng ở phép so sánh BIT với số nguyên. Đã kiểm tra lại giá trị dạng byte, định danh và liên kết trước khi xóa dịch vụ QA. Đã đối chiếu MySQL và RTDB độc lập sau khi dọn. Lịch thử đã hủy và dữ liệu lịch sử liên quan vẫn được giữ.
