@@ -207,3 +207,47 @@ React Native dùng kiểu tham số điều hướng cho đặt, sửa và lọc
 Chưa thử tải ảnh lên Cloudinary vì thiếu cấu hình. Đã kiểm tra nội dung CSV qua API và mở xem trước trên Android, không gửi báo cáo ra ngoài. Không build bản phát hành, đo tải lại hay triển khai Rules mới trong đợt này.
 
 Sau kiểm tra, Firebase đã thu hồi quyền quản lý QA. Giao diện trở về khách hàng, MySQL ghi nhận loại tài khoản 0 và API quản lý trả 403. Đã xóa thú cưng QA, khóa giữ lịch, nhân viên và dịch vụ thử chưa sử dụng. Hai lịch 33 và 34 được giữ trong lịch sử SQL với trạng thái cancelled.
+
+## Giai đoạn 5 — khóa lịch và đối soát dùng chung, 16/12/2026
+
+Maven chạy 114 bài kiểm thử thành công trên cấu hình test H2, gồm đặt lịch khi một nhân viên khác đang bị khóa và trường hợp máy không lấy được quyền đối soát. Phần đo trực tiếp dùng hai tiến trình Spring Boot trên cùng máy, heap 320 MB mỗi tiến trình, tối đa 3 kết nối mỗi pool, MySQL online qua TLS và Firebase thật. Không dùng kết quả H2 làm số đo mạng.
+
+| Tình huống | Bản cũ | Bản mới |
+|---|---:|---:|
+| 5 yêu cầu tranh cùng lịch, trung vị thời gian hoàn tất cả nhóm qua 3 lượt | 9,346 s | 8,067 s |
+| Trung vị từng yêu cầu trong 15 yêu cầu trên | 6,143 s | 7,290 s |
+| Trung vị thời gian của 3 yêu cầu đặt thành công trong nhóm tranh lịch | 4,266 s | 6,236 s |
+| Cùng thú cưng, khác nhân viên, 1 lượt | 10,035 s | 7,544 s |
+| Khác thú cưng, cùng nhân viên, 1 lượt | 9,423 s | 6,541 s |
+| Khác thú cưng và nhân viên | 1/2 thành công, 10,196 s | 6/6 thành công qua 3 lượt, trung vị 7,041 s |
+| Giờ trống và báo giá, 4 mẫu mỗi bản chạy lần lượt | 2,710 s | 3,455 s |
+| Giờ trống và báo giá, 8 cặp xen kẽ | 3,778 s | 2,625 s |
+
+Mỗi lượt tranh lịch có đúng một lịch thành công. Bản cũ dừng ở cặp độc lập đầu tiên do MySQL 1205, một yêu cầu nhận 409. Chỉ so sánh tỷ lệ thành công mô tả ở tình huống này. Khi đo giờ trống xen kẽ, bỏ cặp khởi động, đảo thứ tự từng cặp, cùng tài khoản QA, thú cưng, gói dịch vụ và ngày. Nội dung trả về trùng khớp. Đây là mẫu nhỏ qua mạng, chưa đo tải dài hạn hoặc kiểm tra cạn pool.
+
+Bản mới qua các bước tự phân công, sửa lịch, từ chối phiên bản cũ, xác nhận, hủy, từ chối hồ sơ không tồn tại và token sai. Firebase thật đã dọn khóa thử quá hạn và giữ khóa mới. Đã kiểm tra lại MySQL, cả 18 lịch QA ở hai lần chạy đều đã hủy. Đã thu hồi vai trò tạm, khôi phục trạng thái nhân viên QA và dọn hồ sơ cùng khóa thử trên Firebase.
+
+## Đo lại tranh lịch sau giai đoạn 5 — 16/12/2026
+
+Hai backend Spring Boot chạy cùng phiên bản trên một máy, mỗi tiến trình tối đa 3 kết nối MySQL online và heap 320 MB. Dùng Firebase thật, tài khoản QA, một hồ sơ thử riêng cho từng phiên bản, cùng nhân viên, giờ và gói dịch vụ. Mỗi phiên bản chạy 4 lượt, mỗi lượt gửi đồng thời 5 yêu cầu giống nhau chia 3 và 2 giữa hai backend. Đo HTTP từ lúc gửi đến khi nhận phản hồi, không cộng thời gian hủy lịch giữa các lượt. Đo bản giai đoạn 5 trước, bản mới sau. Mạng và tải dịch vụ ngoài có thể thay đổi.
+
+| Chỉ số | Giai đoạn 5 đo lại | Sau sửa | Mức giảm |
+|---|---:|---:|---:|
+| Trung vị từng yêu cầu | 6,62 s | 1,36 s | 79,5% |
+| Trung vị yêu cầu tạo thành công | 5,48 s | 4,84 s | 11,7% |
+| Trung vị yêu cầu bị từ chối | 6,88 s | 1,06 s | 84,6% |
+| Trung vị thời gian hoàn tất cả nhóm | 7,40 s | 6,02 s | 18,7% |
+| P95 từng yêu cầu | 8,43 s | 6,24 s | 26,0% |
+| Lâu nhất | 8,84 s | 6,67 s | 24,5% |
+
+Cả 8 lượt đều có đúng một HTTP 200 và bốn HTTP 409. Trong 20 yêu cầu bản mới, 12 yêu cầu trùng bị chặn tại tiến trình trước khi ghi khóa Firebase. Đây là tình huống một tài khoản gửi lặp, chưa đo 5 khách hàng khác nhau. Khóa MySQL vẫn xử lý tranh chấp giữa hai tiến trình. Kiểm tra độc lập xác nhận 8 mã lịch thử đều đã hủy, đã xóa hai hồ sơ QA và khóa tương ứng trên Firebase. Maven chạy 115 bài kiểm thử thành công, gồm gửi lại sau lỗi ghi Firebase.
+
+## Giai đoạn 6 — bảo mật backend, 17/12/2026
+
+Maven package trên bản cuối chạy 122 bài kiểm thử thành công, không bỏ qua bài nào. Bộ tự động dùng H2 và mô phỏng các dịch vụ bên ngoài. Các kiểm tra gồm chuyển mật khẩu SQL cũ sang BCrypt khi khởi động cục bộ, từ chối mật khẩu chưa băm khi đăng nhập, đặt lại mật khẩu bằng mã thử, thu hồi phiên sau đổi quyền, thay ID phiên web, xử lý cookie SQL đồng thời với token Firebase và giới hạn theo IP/tài khoản.
+
+Đã chạy Spring Boot local với profile online, MySQL qua TLS và Firebase thật. Tài khoản SQL tạm đăng ký với vai trò khách hàng, hai phiên mất quyền sau đổi mật khẩu, đăng nhập lại và đăng xuất thành công. Đã thử CRUD thú cưng SQL, hồ sơ Firebase, kiểm tra quyền chủ lịch và quyền quản lý, nhân viên, dịch vụ, báo giá, giờ trống, tạo/sửa/phân công/xác nhận/hủy lịch, thông báo, năm trang quản lý web, dashboard 7/30/toàn kỳ, đối chiếu báo cáo JSON và CSV. Sau khi thu hồi vai trò Firebase, token cũ bị từ chối truy cập quản lý.
+
+Luồng cloud chính chạy trên bản trước chỉnh sửa cuối của ba trang web cũ. Bản cuối kiểm tra riêng ba trang này qua Firebase thật, quyền 403 và phản hồi 429 kèm Retry-After với ngưỡng thử 4 yêu cầu/tài khoản và 3 yêu cầu xác thực/IP. Không gửi email SMTP thật, không chạy lại Android, Cloudinary hoặc kiểm thử tải phân tán trong đợt này.
+
+Công cụ dọn QA dừng ở phép so sánh BIT với số nguyên. Đã kiểm tra lại giá trị dạng byte, định danh và liên kết trước khi xóa dịch vụ QA. Đã đối chiếu MySQL và RTDB độc lập sau khi dọn. Lịch thử đã hủy và dữ liệu lịch sử liên quan vẫn được giữ.

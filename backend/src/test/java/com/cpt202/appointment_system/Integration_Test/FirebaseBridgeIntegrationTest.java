@@ -145,12 +145,39 @@ class FirebaseBridgeIntegrationTest {
         assertEquals(0, appointments.count()); assertEquals(0, pets.count()); assertEquals(0, services.count());
         verify(firebase).remove(startsWith("petBookings/alice/-pet/spring_"));
     }
+    @Test void duplicateWhileReservingIsRejectedAndFailureAllowsRetry() throws Exception {
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        String path = "/Appointment/api/appointments";
+        String payload = body();
+        doAnswer(call -> {
+            entered.countDown();
+            assertTrue(release.await(10, java.util.concurrent.TimeUnit.SECONDS));
+            throw new ApiException(503, "Unavailable");
+        }).doNothing().when(firebase).write(startsWith("petBookings/"), any());
+        try {
+            var first = executor.submit(() -> mvc.perform(post(path).header("Authorization", "Bearer valid")
+                    .contentType(MediaType.APPLICATION_JSON).content(payload)).andReturn().getResponse().getStatus());
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            mvc.perform(post(path).header("Authorization", "Bearer valid").contentType(MediaType.APPLICATION_JSON)
+                    .content(payload)).andExpect(status().isConflict());
+            verify(firebase, times(1)).write(startsWith("petBookings/"), any());
+            release.countDown();
+            assertEquals(503, first.get(5, java.util.concurrent.TimeUnit.SECONDS));
+            send(path);
+            assertEquals(1, appointments.count());
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+    }
     @Test void conflictingFirebaseBookingDoesNotResyncCatalogUnderScheduleLock() throws Exception {
         send("/Appointment/api/appointments");
         clearInvocations(bridge);
         mvc.perform(post("/Appointment/api/appointments").header("Authorization", "Bearer valid")
                 .contentType(MediaType.APPLICATION_JSON).content(body())).andExpect(status().isConflict());
-        verify(bridge, never()).selection(any(User.class), any(BookingForm.class), any(FirebaseBridgeService.Selection.class));
+        verify(bridge, never()).selection(any(User.class), any(BookingForm.class), any(FirebaseBridgeService.Selection.class), any(Pet.class));
         assertEquals(1, appointments.count()); assertEquals(1, pets.count()); assertEquals(1, services.count());
     }
     @Test void quoteDoesNotWriteSqlCatalogAndUsesFreshFirebasePrices() throws Exception {
@@ -216,7 +243,11 @@ class FirebaseBridgeIntegrationTest {
         manager = false;
         mvc.perform(get("/maintain/api/groomers").header("Authorization", "Bearer valid")).andExpect(status().isForbidden());
         User admin = users.save(new User("sql-admin", "secret-password", 1));
-        MockHttpSession cookie = new MockHttpSession(); cookie.setAttribute("user", admin.getUsername());
+        MockHttpSession cookie = new MockHttpSession(); SessionService.bind(cookie, admin);
+        var page = mvc.perform(get("/appointment-system/profile").session(cookie)
+                .header("Authorization", "Bearer valid")).andExpect(status().isOk()).andReturn();
+        assertEquals(users.findByFirebaseUid("alice").orElseThrow().getUsername(),
+                page.getModelAndView().getModel().get("username"));
         mvc.perform(get("/maintain/api/groomers").session(cookie).header("Authorization", "Bearer invalid")).andExpect(status().isUnauthorized());
         mvc.perform(get("/maintain/api/groomers").session(cookie).header("Authorization", "Bearer valid")).andExpect(status().isForbidden());
     }
@@ -285,6 +316,21 @@ class FirebaseBridgeIntegrationTest {
         verify(firebase).write(startsWith("petBookings/alice/-pet/spring_"), any());
         verify(firebase, never()).remove(anyString());
     }
+    @Test void onlyLeaseWinnerReadsBookingTreeAndFailuresKeepGuards() {
+        org.springframework.test.util.ReflectionTestUtils.setField(guards, "enabled", true);
+        try {
+            when(firebase.claimReconciliation(anyString(), anyLong())).thenReturn(false, true)
+                    .thenThrow(new ApiException(503, "unavailable"));
+            when(firebase.read("petBookings")).thenReturn(json.createObjectNode());
+            guards.scheduledReconciliation();
+            verify(firebase, never()).read("petBookings");
+            guards.scheduledReconciliation();
+            guards.scheduledReconciliation();
+            verify(firebase, times(1)).read("petBookings");
+            verify(firebase, never()).remove(anyString());
+        } finally { org.springframework.test.util.ReflectionTestUtils.setField(guards, "enabled", false); }
+    }
+
     @Test void reconciliationRemovesOnlyOldAbandonedGuardsAndRetainsOpenOrFreshReservations() throws Exception {
         send("/Appointment/api/appointments");
         String path = appointments.findAll().get(0).getFirebaseLockKey();

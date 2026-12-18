@@ -1,5 +1,6 @@
 package com.cpt202.appointment_system.Controllers;
 
+import com.cpt202.appointment_system.intercepter.AuthenticationInterceptor.ManagerOnly;
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -77,6 +78,7 @@ public class ServiceTypeController {
     
 
     //Manager can add a new service to the database
+    @ManagerOnly
     @PostMapping("/addService")
     public Result<?> addService(@RequestBody ServiceType service){
         return serviceTypeService.addService_M(service);

@@ -22,12 +22,12 @@ public class LoginController {
     }
     @PostMapping("/api/auth/login") @ResponseBody
     public Result<?> login(@RequestBody Map<String, String> body, HttpServletRequest request) {
-        int code = loginService.loginUser(body.get("username"), body.get("password"));
+        var auth = loginService.authenticate(body.get("username"), body.get("password"));
+        int code = auth.code();
         if (code == 3) throw new ApiException(429, "Sai mật khẩu 3 lần. Thử lại sau 15 phút.");
         if (code == 2) throw new ApiException(401, "Tài khoản hoặc mật khẩu không đúng.");
-        User u = loginService.findAccount(body.get("username"));
-        request.getSession(); request.changeSessionId();
-        request.getSession().setAttribute("user", u.getUsername()); request.getSession().setAttribute("role", u.getType());
+        User u = auth.account();
+        sessions.signIn(request, u);
         return Result.success(ApiViews.user(u), "Đăng nhập thành công.");
     }
     @GetMapping("/api/auth/me") @ResponseBody
@@ -45,21 +45,22 @@ public class LoginController {
     @PostMapping("/api/auth/reset-password") @ResponseBody
     public Result<?> reset(@RequestBody Map<String, String> body) { resets.change(body.get("username"), body.get("code"), body.get("password")); return Result.success(); }
     @PostMapping("/login")
-    public String loginUser(@RequestParam String username, @RequestParam String password, Model model, HttpSession session, RedirectAttributes redirect) {
-        int result = loginService.loginUser(username, password);
+    public String loginUser(@RequestParam String username, @RequestParam String password, Model model, HttpServletRequest request, RedirectAttributes redirect) {
+        var auth = loginService.authenticate(username, password);
+        int result = auth.code();
         if (result <= 1) {
-            User u = loginService.findAccount(username); session.setAttribute("user", u.getUsername()); session.setAttribute("role", u.getType());
+            sessions.signIn(request, auth.account());
             redirect.addFlashAttribute("message", result == 1 ? "Administrator Login Success" : "Login Success");
         } else redirect.addFlashAttribute("error", "Login Failed");
         return "redirect:/appointment-system";
     }
     @PostMapping("/reg")
     public String registerUser(@RequestParam("rename") String username, @RequestParam("reemail") String email, @RequestParam("repass") String password,
-            @RequestParam("repass2") String confirm, @RequestParam("phone") String phone, Model model, RedirectAttributes redirect, HttpSession session) {
+            @RequestParam("repass2") String confirm, @RequestParam("phone") String phone, Model model, RedirectAttributes redirect, HttpServletRequest request) {
         ApiException.require(password.equals(confirm), "Mật khẩu xác nhận không khớp.");
         User u = new User(username, password, 0); u.setEmail(email); u.setPhoneNumber(phone);
         int result = loginService.registerUser(u);
-        if (result == 3) { session.setAttribute("user", u.getUsername()); session.setAttribute("role", 0); }
+        if (result == 3) sessions.signIn(request, u);
         else redirect.addFlashAttribute("error", "Tên đăng nhập hoặc email đã tồn tại.");
         return "redirect:/appointment-system";
     }

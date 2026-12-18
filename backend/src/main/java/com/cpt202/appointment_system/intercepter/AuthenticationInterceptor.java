@@ -2,6 +2,9 @@ package com.cpt202.appointment_system.intercepter;
 
 import javax.servlet.http.*;
 import java.util.*;
+import java.lang.annotation.*;
+import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
@@ -10,6 +13,31 @@ import com.cpt202.appointment_system.Services.SessionService;
 
 @Component
 public class AuthenticationInterceptor implements HandlerInterceptor {
+    @Retention(RetentionPolicy.RUNTIME)
+    @Target({ElementType.TYPE, ElementType.METHOD})
+    public @interface ManagerOnly {}
+
+    @Value("${pawpal.rate.ip:300}") private int ipLimit = 300;
+    @Value("${pawpal.rate.account:180}") private int accountLimit = 180;
+    @Value("${pawpal.rate.auth:20}") private int authLimit = 20;
+    private final Map<String, Integer> requests = new HashMap<>();
+    private long windowStart = System.nanoTime();
+    private synchronized void limit(String key, int max, HttpServletResponse response) {
+        long now = System.nanoTime();
+        long seconds = java.util.concurrent.TimeUnit.NANOSECONDS.toSeconds(now - windowStart);
+        if (seconds >= 60) {
+            requests.clear();
+            windowStart = now;
+            seconds = 0;
+        }
+        int used = requests.getOrDefault(key, 0);
+        if (used >= max || (used == 0 && requests.size() >= 20000)) {
+            response.setHeader("Retry-After", Long.toString(60 - seconds));
+            throw new ApiException(429, "Quá nhiều yêu cầu. Vui lòng thử lại sau.");
+        }
+        requests.put(key, used + 1);
+    }
+
     private final SessionService sessions;
     @org.springframework.beans.factory.annotation.Autowired
     private com.cpt202.appointment_system.Services.FirebaseBridgeService firebase;
@@ -19,7 +47,10 @@ public class AuthenticationInterceptor implements HandlerInterceptor {
     }
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
-        String path = request.getRequestURI();
+        // Use Spring's resolved route, including when a request contains matrix parameters.
+        Object matched = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+        String path = handler instanceof HandlerMethod && matched != null
+                ? matched.toString() : request.getRequestURI();
         if ("OPTIONS".equals(request.getMethod())) return true;
         if (!Set.of("GET", "HEAD").contains(request.getMethod())) {
             String origin = request.getHeader("Origin");
@@ -32,6 +63,13 @@ public class AuthenticationInterceptor implements HandlerInterceptor {
             || Set.of("/appointment-system/login", "/appointment-system/reg", "/appointment-system/logout", "/appointment-system/check-unique", "/appointment-system/check-uniqueem",
                 "/appointment-system/reset-password-form", "/appointment-system/sendForgotPasswordCode", "/appointment-system/change-password",
                 "/appointment-system/api/auth/login", "/appointment-system/api/auth/register", "/appointment-system/api/auth/reset-code", "/appointment-system/api/auth/reset-password", "/appointment-system/api/auth/logout").contains(path);
+        if (handler instanceof HandlerMethod method && !path.equals("/error")) {
+            String ip = request.getRemoteAddr();
+            limit("ip:" + ip, ipLimit, response);
+            if (publicPath && method.getBeanType() == com.cpt202.appointment_system.Controllers.LoginController.class
+                    && !path.endsWith("/logout") && !path.endsWith("/reset-password-form"))
+                limit("auth:" + ip, authLimit, response);
+        }
         if (publicPath) return true;
         String authorization = request.getHeader("Authorization");
         if (authorization != null) {
@@ -45,9 +83,15 @@ public class AuthenticationInterceptor implements HandlerInterceptor {
             request.setAttribute(com.cpt202.appointment_system.Services.FirebaseBridgeService.REQUEST_USER, trusted);
         }
         try {
-            if (path.startsWith("/maintain") || path.startsWith("/manager") || path.startsWith("/appointment-system/manager") || path.startsWith("/customer/manager") || path.startsWith("/Appointment/manager") || path.equals("/appointment-system/addService")) sessions.manager(request.getSession(false));
-            else if ((path.startsWith("/customer") && !path.equals("/customer/api/uploads")) || path.startsWith("/Appointment")) sessions.customer(request.getSession(false));
-            else sessions.user(request.getSession(false));
+            boolean manager = handler instanceof HandlerMethod method
+                    && (method.hasMethodAnnotation(ManagerOnly.class) || method.getBeanType().isAnnotationPresent(ManagerOnly.class));
+            HttpSession session = request.getSession(false);
+            com.cpt202.appointment_system.Models.User account;
+            if (manager) account = sessions.manager(session);
+            else if ((path.startsWith("/customer/") && !path.equals("/customer/api/uploads")) || path.startsWith("/Appointment/"))
+                account = sessions.customer(session);
+            else account = sessions.user(session);
+            limit("uid:" + account.getUid(), accountLimit, response);
         } catch (ApiException e) {
             if (path.contains("/api/") || path.endsWith(".csv")) throw e;
             if (e.getStatus() == 401) { response.sendRedirect("/appointment-system"); return false; }

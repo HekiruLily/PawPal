@@ -14,6 +14,13 @@ public interface GroomerRepo extends JpaRepository<Groomer, Integer>{
     List<Groomer> lockSchedule();
 
 
+    @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select g from Groomer g where g.gid in ?1 order by g.gid")
+    List<Groomer> lockStaff(List<Integer> ids);
+
+    @Query("select g.gid from Groomer g where coalesce(g.acceptingAppointments,true) = true order by g.gid")
+    List<Integer> acceptingIds();
+
     public Groomer findByGid(Integer gid);
     
     // groomer can be searched by name

@@ -41,7 +41,7 @@ public class PasswordResetService {
         users.lockByUid(u.getUid());
         PasswordReset reset = resets.lockByUserId(u.getUid()).orElseThrow(() -> new ApiException(400, "Mã xác nhận không hợp lệ."));
         if (reset.getExpiresAt().isBefore(Instant.now()) || reset.getAttempts() >= 5) throw new ApiException(400, "Mã đã hết hạn hoặc vượt số lần thử.");
-        if (code == null || !hashes.matches(code, reset.getCodeHash())) {
+        if (code == null || !code.matches("[0-9]{6}") || !hashes.matches(code, reset.getCodeHash())) {
             reset.setAttempts(reset.getAttempts() + 1); throw new ApiException(400, "Mã xác nhận không hợp lệ.");
         }
         u.setPassword(login.hash(password)); u.setFailedLoginAttempts(0); u.setLockedUntil(null); users.save(u); resets.delete(reset);

@@ -21,7 +21,6 @@ import com.cpt202.appointment_system.Common.Result;
 import com.cpt202.appointment_system.Models.Pet;
 import com.cpt202.appointment_system.Models.User;
 import com.cpt202.appointment_system.Repositories.PetRepo;
-import com.cpt202.appointment_system.Repositories.UserRepo;
 import com.cpt202.appointment_system.Services.PetService;
 import com.cpt202.appointment_system.Services.UserService;
 
@@ -45,8 +44,6 @@ public class PetController {
     @Autowired
     private PetRepo petRepo;
 
-    @Autowired
-    private UserRepo userRepo;
 
     @Autowired
     private UserService userService;
@@ -78,8 +75,7 @@ public class PetController {
     // remember to optimize "return problem"
     @GetMapping("/profile/pet")
     public String getMyPetPage(Model model, HttpSession session){
-        String username = (String) session.getAttribute("user");
-        User user = userRepo.findByUsername(username);
+        User user = sessions.customer(session);
 
         List<Pet> petList = petService.listAllPets(user);
         List<Pet> petShown = new ArrayList<>();
@@ -101,10 +97,8 @@ public class PetController {
 
     @PostMapping("/profile/pet/add")
     public String addPetPost(HttpSession session, @ModelAttribute("pet") Pet pet, Model model, MultipartFile file){
-        String username = (String) session.getAttribute("user");
-        User user = userRepo.findByUsername(username);
-        Integer uid=user.getUid();
-        pet.setUser(userRepo.findByUid(uid));
+        User user = sessions.customer(session);
+        pet.setUser(user);
         int code = petService.addPet(file, pet);
         model.addAttribute("code", code);
 
@@ -119,10 +113,8 @@ public class PetController {
 
     @PostMapping("/profile/pet/add2")
     public String addPetPost2(HttpSession session, @ModelAttribute("pet") Pet pet, Model model, MultipartFile file){
-        String username = (String) session.getAttribute("user");
-        User user = userRepo.findByUsername(username);
-        Integer uid=user.getUid();
-        pet.setUser(userRepo.findByUid(uid));
+        User user = sessions.customer(session);
+        pet.setUser(user);
         int code = petService.addPet(file, pet);
         model.addAttribute("code", code);
 
@@ -139,10 +131,8 @@ public class PetController {
     @PostMapping("/profile/pet/edit")
     public String editPetPost(HttpSession session, @ModelAttribute("pet") Pet pet, Model model, MultipartFile file){
 
-        String username = (String) session.getAttribute("user");
-        User user = userRepo.findByUsername(username);
-        Integer uid=user.getUid();
-        pet.setUser(userRepo.findByUid(uid));
+        User user = sessions.customer(session);
+        pet.setUser(user);
 
         int code = petService.editPet(file, pet);
         model.addAttribute("code", code);
@@ -158,8 +148,7 @@ public class PetController {
 
     @PostMapping("/profile/pet/delete")
     public String removePet(HttpSession session, @ModelAttribute("pet") Pet p, Model model){
-        String username = (String) session.getAttribute("user");
-        User user = userRepo.findByUsername(username);
+        User user = sessions.customer(session);
 
         Pet pet = petRepo.findByPid(p.getPid());
         petService.pseudoDeletePet(pet, user);

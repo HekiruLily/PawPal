@@ -153,6 +153,7 @@ public class UserService {
         Integer failedLoginAttempts = originUser.getFailedLoginAttempts();
         String imageURL = originUser.getImageURL();
 
+        user.setFirebaseUid(originUser.getFirebaseUid());
         user.setName(originUser.getName());
         user.setAddress(originUser.getAddress());
         user.setLockedUntil(originUser.getLockedUntil());

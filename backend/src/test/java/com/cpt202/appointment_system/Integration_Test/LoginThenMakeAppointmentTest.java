@@ -22,7 +22,7 @@ class LoginThenMakeAppointmentTest {
     @Autowired MockMvc mvc; @Autowired ObjectMapper json; @Autowired UserRepo users; @Autowired PetRepo pets;
     @Autowired GroomerRepo groomers; @Autowired ServiceTypeRepo services; @Autowired AppointmentRepo appointments;
     @Test void loginQuoteAndBookOnceThroughHttp() throws Exception {
-        User u = users.save(new User("flow_"+System.nanoTime(), "password", 0));
+        User u = users.save(new User("flow_"+System.nanoTime(), new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode("password"), 0));
         Pet p = new Pet(); p.setUser(u); p.setName("Flow pet"); p.setType("Dog"); p.setSize("Small"); pets.save(p);
         Groomer g = new Groomer(); g.setName("Flow staff"); g.setGender("Nam"); g.setRank(1); groomers.save(g);
         ServiceType s = services.save(new ServiceType("Flow bath", 30, 90000));

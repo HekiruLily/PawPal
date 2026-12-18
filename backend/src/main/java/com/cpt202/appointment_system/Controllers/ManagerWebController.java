@@ -1,5 +1,6 @@
 package com.cpt202.appointment_system.Controllers;
 
+import com.cpt202.appointment_system.intercepter.AuthenticationInterceptor.ManagerOnly;
 import java.security.Provider.Service;
 import java.util.ArrayList;
 import java.sql.Timestamp;
@@ -35,6 +36,7 @@ import com.cpt202.appointment_system.Services.AppointmentService;
 
 @Controller
 @RequestMapping("/maintain")
+@ManagerOnly
 public class ManagerWebController {
     @Autowired
     private UserService userService;

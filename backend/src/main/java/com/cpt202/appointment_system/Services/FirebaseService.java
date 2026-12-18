@@ -138,18 +138,40 @@ public class FirebaseService {
         if (value == null || !value.matches("[A-Za-z0-9_-]{1,128}")) throw new ApiException(400, "Mã Firebase không hợp lệ.");
         return value;
     }
+    // Compare-and-set on a single server-only key, shared by all machines using this SQL scope.
+    public boolean claimReconciliation(String scope, long intervalMs) {
+        String path = "backendLeases/booking/" + key(scope);
+        HttpResponse<String> current = send("GET", path, null, "X-Firebase-ETag", "true");
+        long now = current.headers().firstValue("Date")
+                .map(date -> java.time.ZonedDateTime.parse(date, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
+                        .toInstant().toEpochMilli()).orElseGet(System::currentTimeMillis);
+        if (parse(current).asLong(0) > now) return false;
+        String etag = current.headers().firstValue("ETag").orElseThrow();
+        return send("PUT", path, now + intervalMs, "if-match", etag).statusCode() == 200;
+    }
     private JsonNode exchange(String method, String path, Object value) {
+        return parse(send(method, path, value, null, null));
+    }
+    private JsonNode parse(HttpResponse<String> response) {
+        try { return json.readTree(response.body()); }
+        catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new ApiException(503, "Phản hồi Firebase không hợp lệ.");
+        }
+    }
+    private HttpResponse<String> send(String method, String path, Object value, String header, String headerValue) {
         app();
         try {
             credentials.refreshIfExpired();
             String suffix = emulator() ? "?ns=" + project + "-default-rtdb" : "";
-            HttpRequest request = HttpRequest.newBuilder(URI.create(database + "/" + path + ".json" + suffix))
+            HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(database + "/" + path + ".json" + suffix))
                     .timeout(Duration.ofSeconds(10)).header("Authorization", "Bearer " + credentials.getAccessToken().getTokenValue())
-                    .header("Content-Type", "application/json")
-                    .method(method, value == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(json.writeValueAsString(value))).build();
+                    .header("Content-Type", "application/json");
+            if (header != null) builder.header(header, headerValue);
+            HttpRequest request = builder.method(method, value == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(json.writeValueAsString(value))).build();
             HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() == 412 && "if-match".equals(header)) return response;
             if (response.statusCode() != 200) throw new IllegalStateException();
-            return json.readTree(response.body());
+            return response;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt(); throw new ApiException(503, "Yêu cầu Firebase bị gián đoạn. Hãy thử lại.");
         } catch (Exception e) { throw new ApiException(503, "Không đọc/ghi được Firebase. Chưa thể xác nhận thao tác."); }

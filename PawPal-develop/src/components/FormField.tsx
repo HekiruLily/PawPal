@@ -15,23 +15,31 @@ export function FormField({
   error,
   options,
   compact,
+  required,
   ...props
 }: TextInputProps & {
   label: string;
   error?: string;
   options?: string[];
   compact?: boolean;
+  required?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [focused, setFocused] = useState(false);
   return (
     <View style={ui.field}>
-      <Text style={[ui.label, compact && styles.compactLabel]}>{label}</Text>
+      <Text
+        style={[ui.label, compact && styles.compactLabel]}
+        accessibilityLabel={required ? `${label}, bắt buộc` : label}
+      >
+        {label}
+        {required ? <Text style={styles.required}> *</Text> : null}
+      </Text>
       {options ? (
         <>
           <Pressable
             accessibilityRole="combobox"
-            accessibilityLabel={label}
+            accessibilityLabel={required ? `${label}, bắt buộc` : label}
             accessibilityValue={{ text: props.value || '' }}
             accessibilityState={{
               expanded,
@@ -79,9 +87,9 @@ export function FormField({
         </>
       ) : (
         <TextInput
-          accessibilityLabel={label}
           placeholderTextColor={colors.muted}
           {...props}
+          accessibilityLabel={required ? `${label}, bắt buộc` : label}
           onFocus={event => {
             setFocused(true);
             props.onFocus?.(event);
@@ -115,6 +123,7 @@ const styles = StyleSheet.create({
     outlineStyle: 'solid',
   },
   compactLabel: { fontSize: 12, lineHeight: 18 },
+  required: { color: colors.danger },
   select: {
     flexDirection: 'row',
     alignItems: 'center',

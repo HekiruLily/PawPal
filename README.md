@@ -1,51 +1,121 @@
-# PawPal — bản đầy đủ cho nhóm
+# PawPal · Đặt lịch chăm sóc thú cưng
 
-Nhánh `feature/pet-service-management` chứa frontend React Native CLI/TypeScript và backend Spring/MySQL trong cùng repository. Giữ cấu trúc workspace: `PawPal-develop/` là frontend, `backend/` là backend. Chi tiết Firebase và các luồng đã kiểm tra xem [FIREBASE_SETUP.md](PawPal-develop/FIREBASE_SETUP.md); backend xem tài liệu trong `backend/`.
+Nhánh [feature/pet-service-management](https://github.com/HekiruLily/PawPal/tree/feature/pet-service-management) chứa app React Native CLI viết bằng TypeScript và backend Spring Boot. Hướng dẫn này dành cho nhóm chạy bản Android debug trên Windows.
 
-## Tải và chạy trên Windows
+**Mỗi thành viên chạy backend và Metro trên máy mình.** Cả nhóm dùng chung MySQL online, Firebase và Cloudinary. Máy của chủ database có thể tắt. Khi dùng cấu hình online, bạn không cần Docker, MySQL local hay bản sao SQL.
 
-```powershell
-git clone --branch feature/pet-service-management https://github.com/HekiruLily/PawPal.git
-cd PawPal
-```
+| Thành phần | Vai trò |
+|---|---|
+| `PawPal-develop/` | Mã nguồn app, cấu hình Firebase công khai, giao diện khách hàng và quản lý |
+| `backend/` | Xác thực token, phân quyền, báo giá, xếp lịch và báo cáo |
+| Firebase Auth và Realtime Database | Đăng nhập trên app, hồ sơ, quyền, thú cưng và dịch vụ |
+| MySQL online | Nhân viên, lịch hẹn, thông báo và dữ liệu tại thời điểm đặt |
+| Cloudinary | Lưu ảnh thú cưng, dịch vụ và nhân viên |
 
-Nên đặt tại đường dẫn ngắn, không dấu như `C:\Projects\PawPal`. Cần Node.js >=22.11, JDK 17, Android Studio với Android SDK; mở giả lập hoặc kết nối điện thoại USB trước khi chạy Android. Lần đầu cần Internet để tải dependency. Chế độ MySQL online không cần Docker.
+## 1. Chuẩn bị máy
 
-Frontend đã có cấu hình Firebase công khai của project `pawpal-e40a5`; nhóm dùng chung project này, không tạo lại. Backend cần khóa Firebase Admin JSON được chủ project cấp riêng qua kênh bảo mật, lưu ngoài repository. Không đưa khóa vào Git hoặc app. Nếu chưa được cấp khóa thì chưa chạy được đầy đủ luồng backend.
+Cài Git, Node.js từ 22.11.0, JDK 17 và Android Studio. Đặt `JAVA_HOME` trỏ tới JDK 17. Backend có Maven Wrapper, có thể dùng Maven 3.9 nếu đã cài.
 
-Nhận file `backend/.env.mysql-online` từ chủ database qua kênh riêng rồi đặt đúng thư mục. File chứa mật khẩu và booking scope dùng chung, được Git bỏ qua. Không lấy mẫu placeholder thay cho file cấu hình thật của nhóm, không tạo database hoặc import SQL lại trên từng máy.
+Trong Android Studio, mở **SDK Manager** và cài Android SDK Platform 37, Build-Tools 37.0.0, Platform-Tools, Android Emulator và NDK 27.1.12297006 theo [cấu hình Gradle](PawPal-develop/android/build.gradle). Đặt `ANDROID_HOME` trỏ tới thư mục SDK và thêm `%ANDROID_HOME%\platform-tools` vào `Path`. Mở lại PowerShell sau khi thay đổi biến môi trường.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\Start-PawPal.ps1 -Database online -FirebaseCredentialsFile "C:\Firebase\admin.json" -Android
-```
-
-Script dùng profile `online` mặc định: đọc kết nối MySQL chung, cài frontend bằng `npm ci`, build backend, mở backend trên máy và Metro, cài/chạy Android. Firebase Admin được đọc từ đường dẫn riêng và ghi đường dẫn vào `backend/.env`, không sao chép khóa vào repo. Lần sau dùng `-Android -SkipInstall` và không cần nhập lại đường dẫn khóa. Log nằm trong `.pawpal-runtime/`; cổng 8080 và 8081 cần khả dụng.
-
-Kiểm tra điều kiện trước khi chạy bằng `-Database online -CheckOnly -FirebaseCredentialsFile "C:\Firebase\admin.json"`. Dừng backend và Metro bằng `Stop-PawPal.ps1`; database online vẫn hoạt động. Muốn dùng database Docker local độc lập, chọn `-Database docker` và giữ đúng `.env`/volume cũ. Hướng dẫn chạy backend thủ công hoặc đổi kết nối nằm trong [SETUP.md](backend/docs/SETUP.md).
-
-## Dữ liệu và tài khoản
-
-Firebase Auth và Realtime Database dùng chung cho đăng nhập, thú cưng và dịch vụ. Tự đăng ký tài khoản trong app; quyền manager phải do người quản trị project cấp trong Rules/roles, client không tự cấp quyền. Không phát hành mật khẩu tài khoản thử trong repository.
-
-MySQL của nhóm đã chuyển từ Docker sang server Enzonic chung. Backend vẫn chạy trên từng máy, kết nối MySQL bằng TLS có xác thực chứng chỉ và hostname; Hibernate dùng `validate` để không tự thay đổi schema dùng chung. Máy chủ sở hữu không cần luôn bật để giữ database hoạt động. Các thành viên thấy cùng lịch/nhân viên/dữ liệu SQL khi dùng cùng file cấu hình; mọi thao tác ghi đều tác động dữ liệu nhóm.
-
-`PAWPAL_FIREBASE_BOOKING_SCOPE` đi kèm file `.env.mysql-online` phải giống nhau trên mọi backend cùng database. Launcher không tạo lại scope ở chế độ online. Docker cũ là bản dữ liệu độc lập, không tự đồng bộ các thay đổi cloud về máy.
-
-Không đưa `.env`, khóa Admin, dữ liệu database, build cache hoặc `node_modules` lên Git. Frontend đã cấu hình Cloudinary unsigned upload dùng chung. Chỉ chọn ảnh được phép chia sẻ vì ứng dụng lưu đường dẫn ảnh công khai. Cấu hình Firebase hiện tại trỏ cloud thật; thao tác app sẽ ảnh hưởng dữ liệu của project nhóm.
-
-## Kiểm tra
+Tạo và bật một máy ảo trong **Device Manager**, hoặc kết nối một điện thoại Android đã bật USB debugging. Chờ thiết bị vào màn hình chính. Kiểm tra trong PowerShell.
 
 ```powershell
-cd PawPal-develop
-npm ci
-npx tsc --noEmit
-npm test -- --runInBand
-cd ../backend
-.\mvnw.cmd verify
+git --version
+node --version
+npm.cmd --version
+java -version
+adb devices
 ```
 
-Ngày 15/12/2026, backend có 112 bài kiểm tra đạt, frontend có 65, Rules Emulator có 13 và Auth Emulator có 9 tình huống đạt. Rules đã triển khai lên Firebase thật. Đã kiểm tra các luồng khách hàng/quản lý trên APK debug Pixel 7 với MySQL online và Firebase thật, xem phạm vi và giới hạn trong VERIFICATION.md. Đã nhập và đối chiếu đủ 9 bảng/97 dòng của bản Docker ban đầu, 7 khóa ngoại và toàn bộ index. Chưa thử tải mới/cài toàn bộ trên máy thành viên khác. Hướng dẫn hiện tại dành cho Windows/Android, build iOS cần macOS. Cập nhật cả backend và frontend để dùng tham số sửa lịch và API availability gộp báo giá/giờ trống. Giai đoạn 4 giữ nguyên 52 đường dẫn và phương thức HTTP. Xem [kết quả kiểm thử](backend/docs/VERIFICATION.md) để phân biệt kiểm tra tự động, API thật và thao tác trên Android.
+Cần có một thiết bị ở trạng thái `device`. Nếu thấy `unauthorized`, mở khóa điện thoại và chấp nhận kết nối USB.
 
-Hai bổ sung updatedAt và thành phần gói đã được kiểm tra trên Firebase cloud + MySQL Docker thật ngày 11/12/2026; xem mục 13 trong PawPal-develop/FIREBASE_SETUP.md.
+## 2. Tải đúng nhánh
 
-Kết quả kiểm thử backend/MySQL online và các bài đo Docker trước đây nằm trong [VERIFICATION.md](backend/docs/VERIFICATION.md). Không dùng số hiệu năng Docker để suy ra tốc độ cloud; độ trễ mạng tới MySQL online ảnh hưởng thời gian mỗi API.
+Chạy từ thư mục cha có đường dẫn ngắn, ví dụ `C:\Projects`. Nếu đã có bản sao dự án, xem mục 6.
+
+```powershell
+git clone --branch feature/pet-service-management --single-branch https://github.com/HekiruLily/PawPal.git
+Set-Location PawPal
+```
+
+Các lệnh tiếp theo chạy từ thư mục chứa `Start-PawPal.ps1`. Chỉ vào `PawPal-develop` khi cần chạy lệnh frontend riêng.
+
+## 3. Nhận cấu hình riêng
+
+Liên hệ người phụ trách dự án qua kênh riêng để nhận hai mục sau.
+
+| Cần có | Đặt ở đâu |
+|---|---|
+| Cấu hình MySQL của nhóm | Lưu thành `backend\.env.mysql-online`, cùng cấp với `pom.xml`. Kiểm tra Windows không thêm đuôi `.txt`. |
+| File JSON cho Firebase Admin của project `pawpal-e40a5` | Lưu ngoài thư mục Git, ví dụ `C:\Firebase\pawpal-admin.json`. Nên dùng thông tin xác thực riêng cho từng thành viên. |
+
+Giữ nguyên `PAWPAL_FIREBASE_BOOKING_SCOPE` của nhóm và `PAWPAL_DDL_AUTO=validate`. File [mysql-online.env.example](backend/mysql-online.env.example) chỉ mô tả các trường cần điền. Không đưa mật khẩu, khóa JSON hoặc bản sao database vào Git, app hay ảnh chụp màn hình.
+
+App đã có cấu hình công khai. Thành viên mới không cần tạo lại Firebase, triển khai lại Rules hoặc nhập dữ liệu mẫu. Script sẽ tạo `backend\.env` nếu thiếu và lưu **đường dẫn** đến file JSON khi khởi động.
+
+## 4. Chạy lần đầu
+
+Thay đường dẫn ở dòng đầu bằng vị trí file thật trên máy. Chạy cả ba dòng trong cùng cửa sổ PowerShell.
+
+```powershell
+$firebase = 'C:\Firebase\pawpal-admin.json'
+.\Start-PawPal.ps1 -Database online -FirebaseCredentialsFile $firebase -CheckOnly
+.\Start-PawPal.ps1 -Database online -FirebaseCredentialsFile $firebase -Android
+```
+
+`-CheckOnly` kiểm tra một số điều kiện cục bộ và định dạng cấu hình. Bước này chưa kết nối MySQL, xác thực quyền Firebase hay build Android. Lệnh cuối cài thư viện bằng `npm ci`, đóng gói backend, mở Spring Boot và Metro, chuyển tiếp cổng qua ADB rồi cài app. Lần đầu cần Internet để tải thư viện và Gradle.
+
+Nếu PowerShell chặn script đã tải, hãy đọc nội dung và kiểm tra nguồn trước. Với file đã xác minh bị Windows đánh dấu tải từ Internet, có thể dùng `Unblock-File -LiteralPath .\Start-PawPal.ps1` và làm tương tự cho `Stop-PawPal.ps1`. Tuân theo chính sách PowerShell của máy.
+
+## 5. Xác nhận app hoạt động
+
+```powershell
+Get-Content .\.pawpal-runtime\backend.log -Tail 20
+Get-Content .\.pawpal-runtime\metro.log -Tail 10
+adb reverse --list
+```
+
+1. Tìm `Started AppointmentSystemApplication` trong log backend. Hai cổng chuyển tiếp là `8080` cho API và `8081` cho Metro.
+2. Đăng ký hoặc đăng nhập trên app. Quyền quản lý do quản trị viên cấp tại `roles/{uid}` với giá trị chuỗi `manager`. Tài khoản mới mặc định là khách hàng.
+3. Mở **Dịch vụ**, **Thú cưng** rồi **Lịch hẹn**. Nếu có hồ sơ thử, chọn dịch vụ và ngày để kiểm tra báo giá, giờ trống. Dừng ở bước xác nhận nếu chỉ thử kết nối.
+
+**Dữ liệu dùng chung.** Thay đổi giá, nhân viên hay gửi lịch sẽ ảnh hưởng tới các thành viên khác. Dùng hồ sơ thử riêng và hủy lịch thử sau khi kiểm tra.
+
+## 6. Chạy lại, cập nhật và dừng
+
+| Việc cần làm | Lệnh tại thư mục gốc |
+|---|---|
+| Chạy lại khi thư viện chưa đổi | `.\Start-PawPal.ps1 -Database online -SkipInstall -Android` |
+| Chỉ mở backend và Metro | `.\Start-PawPal.ps1 -Database online -SkipInstall` |
+| Dừng hai tiến trình do script mở | `.\Stop-PawPal.ps1` |
+
+Khi cập nhật, lưu các thay đổi cá nhân trước. Chạy lệnh dưới đây nếu đã ở đúng nhánh và thư mục làm việc sạch.
+
+```powershell
+.\Stop-PawPal.ps1
+git status -sb
+git pull --ff-only origin feature/pet-service-management
+.\Start-PawPal.ps1 -Database online -Android
+```
+
+Việc dừng script không tắt MySQL online. Sau khi nâng cấp bảo mật, hãy đăng nhập lại nếu phiên SQL cũ hết hiệu lực.
+
+## 7. Xử lý lỗi thường gặp
+
+| Hiện tượng | Cách kiểm tra |
+|---|---|
+| Thiếu `.env.mysql-online` hoặc sai project | Kiểm tra tên file, đường dẫn JSON và chạy lại `-CheckOnly`. |
+| Cổng 8080 hoặc 8081 đang bận | Chạy script dừng. Nếu vẫn bận, xác định ứng dụng đang chiếm cổng bằng `Get-NetTCPConnection -LocalPort 8080,8081 -State Listen`. |
+| App mở nhưng không lấy được lịch | Kiểm tra `backend.log`, `backend-error.log` và `adb reverse --list`. Sau khi khởi động lại máy ảo, chạy `adb reverse tcp:8080 tcp:8080` và `adb reverse tcp:8081 tcp:8081`. |
+| Lỗi Metro hoặc cài Android giữa chừng | Xem `.pawpal-runtime\metro-error.log` và `adb devices`. Nếu backend và Metro đang chạy, xem [chạy riêng Android](PawPal-develop/README.md). |
+| MySQL báo sai chứng chỉ hoặc thiếu bảng | Đối chiếu cấu hình với người phụ trách. Giữ kiểm tra TLS và `validate`. Không tự đổi schema chung. |
+| API trả 401, 403 hoặc 429 | Lần lượt kiểm tra đăng nhập, quyền tài khoản hoặc chờ theo `Retry-After` khi vượt giới hạn. |
+
+## Tài liệu theo công việc
+
+- [Chạy backend riêng, Docker tùy chọn và cấu hình máy chủ](backend/docs/SETUP.md)
+- [Frontend Android và kiểm thử giao diện](PawPal-develop/README.md)
+- [Firebase, Rules và Emulator](PawPal-develop/FIREBASE_SETUP.md)
+- [Các API và phân quyền](backend/docs/API.md)
+- [Kết quả kiểm thử và giới hạn từng lần đo](backend/docs/VERIFICATION.md)

@@ -81,12 +81,18 @@ public class FirebaseBridgeService {
         preview(form, selection); // Validate all members before acquiring SQL schedule locks.
         return selection;
     }
+    public Pet lockPet(User user, BookingForm form) {
+        String key = FirebaseService.key(user.getFirebaseUid()) + "/" + FirebaseService.key(form.getFirebasePetId());
+        return pets.lockByFirebaseKey(key).orElseGet(Pet::new);
+    }
     /** Apply an already validated request snapshot. No network I/O under SQL locks. */
     public List<ServiceType> selection(User user, BookingForm form, Selection prepared) {
+        return prepared == null ? null : selection(user, form, prepared, lockPet(user, form));
+    }
+    public List<ServiceType> selection(User user, BookingForm form, Selection prepared, Pet pet) {
         if (prepared == null) return null;
         String uid = FirebaseService.key(user.getFirebaseUid()), petId = FirebaseService.key(form.getFirebasePetId());
         JsonNode source = prepared.pet();
-        Pet pet = pets.findByFirebaseKey(uid + "/" + petId).orElseGet(Pet::new);
         pet.setFirebaseKey(uid + "/" + petId); pet.setUser(user); pet.setDeleted(false);
         pet.setName(text(source, "name", 40)); pet.setType(text(source, "species", 50)); pet.setSize(text(source, "size", 10));
         pet.setBreed(source.path("breed").asText("")); pet.setAge(source.path("age").asInt()); pet.setGender(source.path("gender").asText(""));

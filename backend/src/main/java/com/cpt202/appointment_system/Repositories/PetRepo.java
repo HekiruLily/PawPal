@@ -10,6 +10,10 @@ import com.cpt202.appointment_system.Models.User;
 public interface PetRepo extends JpaRepository<Pet, Integer>{
     @org.springframework.data.jpa.repository.Query("select p.pid from Pet p where p.firebaseKey = ?1")
     Integer findIdByFirebaseKey(String firebaseKey);
+    @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select p from Pet p where p.firebaseKey = ?1")
+    java.util.Optional<Pet> lockByFirebaseKey(String key);
+
     java.util.Optional<Pet> findByFirebaseKey(String firebaseKey);
     long countByDeletedFalseOrDeletedIsNull();
 

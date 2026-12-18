@@ -56,7 +56,7 @@ class BookingIntegrationTest {
         f.setGroomerId(groomer.getGid()); f.setStartTime(LocalDate.now(ApiViews.ZONE).plusDays(2).atTime(10, 0).atZone(ApiViews.ZONE).toOffsetDateTime());
         User owner = p.getUser(); Map<String,Object> q = booking.quote(owner, f); f.setExpectedTotal((Long)q.get("totalPrice")); f.setExpectedDuration((Integer)q.get("durationMinutes")); return f;
     }
-    private MockHttpSession session(User u) { MockHttpSession s = new MockHttpSession(); s.setAttribute("user", u.getUsername()); s.setAttribute("role", u.getType()); return s; }
+    private MockHttpSession session(User u) { MockHttpSession s = new MockHttpSession(); SessionService.bind(s, u); return s; }
     private Appointment row(String status, Instant start) {
         Appointment a = new Appointment();
         a.setUser(customer); a.setPet(pet); a.setPetName(pet.getName()); a.setGroomer(groomer);
@@ -188,6 +188,25 @@ class BookingIntegrationTest {
         assertEquals(booking.slots(customer, f.getStartTime().toLocalDate(), f), combined.get("slots"));
         assertThrows(ApiException.class, () -> booking.create(customer, f));
     }
+    @Test void selectedStaffDoesNotWaitForUnrelatedRowLock() throws Exception {
+        Groomer extra = new Groomer(); extra.setName("Other"); extra.setGender("Nữ"); extra.setRank(1);
+        Integer otherId = groomers.saveAndFlush(extra).getGid();
+        BookingForm draft = form(pet, bath);
+        var pool = Executors.newSingleThreadExecutor();
+        var holder = entityManagerFactory.createEntityManager();
+        try {
+            holder.getTransaction().begin();
+            holder.find(Groomer.class, otherId, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+            var created = pool.submit(() -> booking.create(customer, draft)).get(5, TimeUnit.SECONDS);
+            assertEquals(groomer.getGid(), created.get("groomerId"));
+        } finally {
+            if (holder.getTransaction().isActive()) holder.getTransaction().rollback();
+            holder.close();
+            pool.shutdownNow();
+            pool.awaitTermination(5, TimeUnit.SECONDS);
+        }
+    }
+
     @Test void selectingStaffDoesNotRefreshEveryOtherStaffRecord() {
         for (int i = 0; i < 20; i++) {
             Groomer extra = new Groomer(); extra.setName("Other " + i); extra.setGender("Nữ"); extra.setRank(1);
@@ -337,7 +356,70 @@ class BookingIntegrationTest {
         assertTrue(reports.csv("all", null, null).contains("completed")); assertTrue(reports.csv("all", null, null).contains("Tắm"));
         assertEquals("completed", booking.detail(customer, row.getAid()).get("status"));
     }
+    @Test void migrationHashesOnceAndDoesNotCreateFirebasePasswords() {
+        other.setFirebaseUid("test-link"); other.setPassword("!FIREBASE_ONLY!"); users.saveAndFlush(other);
+        migration.run(null);
+        String encoded = users.findByUid(customer.getUid()).getPassword();
+        assertTrue(new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().matches("password", encoded));
+        migration.run(null);
+        assertEquals(encoded, users.findByUid(customer.getUid()).getPassword());
+        assertEquals("!FIREBASE_ONLY!", users.findByUid(other.getUid()).getPassword());
+    }
+    @Test void passwordChangeRevokesEveryOldSession() throws Exception {
+        MockHttpSession first = session(customer), second = session(customer);
+        PasswordReset reset = new PasswordReset();
+        reset.setUserId(customer.getUid()); reset.setExpiresAt(Instant.now().plusSeconds(300));
+        reset.setCodeHash(new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode("123456"));
+        resets.saveAndFlush(reset);
+        mvc.perform(post("/appointment-system/api/auth/reset-password").contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("username", "customer", "code", "123456", "password", "newPassword"))))
+                .andExpect(status().isOk());
+        customer = users.findByUid(customer.getUid());
+        for (MockHttpSession old : List.of(first, second)) {
+            mvc.perform(get("/appointment-system/api/auth/me").session(old)).andExpect(status().isUnauthorized());
+            assertTrue(old.isInvalid());
+        }
+        mvc.perform(get("/appointment-system/api/auth/me").session(session(customer))).andExpect(status().isOk());
+    }
+    @Test void sqlRoleChangesRequireNewLoginAndWebLoginRotatesSessionId() throws Exception {
+        customer.setPassword(login.hash("password")); users.saveAndFlush(customer);
+        MockHttpSession session = new MockHttpSession();
+        String previous = session.getId();
+        mvc.perform(post("/appointment-system/login").session(session).param("username", "customer")
+                .param("password", "password")).andExpect(status().is3xxRedirection());
+        assertNotEquals(previous, session.getId());
+        mvc.perform(get("/customer/manager/customerList").session(session)).andExpect(status().isForbidden());
+        customer.setType(1); users.saveAndFlush(customer);
+        mvc.perform(get("/maintain/api/users").session(session)).andExpect(status().isUnauthorized());
+    }
+    @Test void rateLimitTracksAccountAcrossAddresses() throws Exception {
+        var limiter = new com.cpt202.appointment_system.intercepter.AuthenticationInterceptor(
+                new SessionService(users), "http://localhost:8081");
+        org.springframework.test.util.ReflectionTestUtils.setField(limiter, "accountLimit", 1);
+        var handler = new org.springframework.web.method.HandlerMethod(this, getClass().getDeclaredMethod(
+                "rateLimitTracksAccountAcrossAddresses"));
+        var req = new org.springframework.mock.web.MockHttpServletRequest("GET", "/customer/api/profile");
+        var res = new org.springframework.mock.web.MockHttpServletResponse();
+        req.setSession(session(customer));
+        assertTrue(limiter.preHandle(req, res, handler));
+        req.setRemoteAddr("192.0.2.99");
+        ApiException blocked = assertThrows(ApiException.class, () -> limiter.preHandle(req, res, handler));
+        assertEquals(429, blocked.getStatus());
+        req.setSession(session(other));
+        assertTrue(limiter.preHandle(req, res, handler));
+    }
+    @Test void authenticationLimitUsesPeerAddressAndReturnsRetryTime() throws Exception {
+        for (int i = 0; i < 21; i++) {
+            int index = i;
+            var response = mvc.perform(get("/appointment-system/check-unique").param("value","available")
+                    .with(req -> { req.setRemoteAddr("192.0.2.10"); return req; })
+                    .header("X-Forwarded-For","192.0.2." + index));
+            if (i == 20) response.andExpect(status().isTooManyRequests()).andExpect(header().exists("Retry-After"));
+            else response.andExpect(status().isOk());
+        }
+    }
     @Test void apiLoginReturnsRealRoleAndNeverPassword() throws Exception {
+        customer.setPassword(login.hash("password")); users.saveAndFlush(customer);
         mvc.perform(post("/appointment-system/api/auth/login").contentType(MediaType.APPLICATION_JSON).content("{\"username\":\"customer\",\"password\":\"password\"}"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.data.role").value("customer")).andExpect(jsonPath("$.data.password").doesNotExist());
         assertTrue(users.findByUid(customer.getUid()).getPassword().startsWith("$2"));
