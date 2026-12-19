@@ -2,6 +2,14 @@
 
 Phần này dùng **React Native CLI + TypeScript**, Firebase JS SDK (`firebase/auth`, `firebase/database`) và Cloudinary unsigned upload theo `yc.docx`. Đã điền cấu hình Firebase project `pawpal-e40a5` và URL Realtime Database vùng Singapore từ Console của người dùng; Emulator đang tắt. Đã kiểm chứng đăng ký qua APK Pixel_7 với Email/Password trên Firebase thật và đọc lại hồ sơ chính chủ trong Realtime Database (25/11/2026). Cấu hình Cloudinary dùng chung nằm ở `src/services/firebaseConfig.ts`. Không có tài khoản quản lý, danh sách thú cưng hoặc danh sách dịch vụ giả được đưa vào luồng chính.
 
+## Đăng nhập Google trên Android
+
+Nhánh này dùng Firebase Auth cho cả Google và Email/Password. Sau khi cập nhật code, chạy `npm ci` rồi `npm run android` trong thư mục `PawPal-develop` để cài lại APK có thư viện Google. Dùng máy ảo có Google Play Services. Bấm **Đăng nhập bằng Google** và chọn tài khoản. Hủy chọn sẽ quay lại màn hình đăng nhập.
+
+Trong Firebase `pawpal-e40a5`, ứng dụng Android `com.pawpal` đã đăng ký SHA-1 của debug keystore trong dự án. Khi đổi keystore hoặc ký bản phát hành, chạy `.\gradlew.bat signingReport` trong `android` rồi thêm SHA-1 tương ứng trong Project settings. Nếu phân phối qua Play App Signing, thêm SHA-1 của chứng chỉ ký ứng dụng trên Google Play.
+
+Giá trị `googleWebClientId` trong `src/services/firebaseConfig.ts` là Web client ID công khai của Google provider. Không đưa Client secret hoặc khóa Firebase Admin vào app. Hồ sơ mới được tạo tại `users/{uid}`. Quyền quản lý vẫn lấy từ `roles/{uid}`. Phiên bản này chỉ hiển thị nút Google trên Android.
+
 ## 1. Firebase của nhóm
 
 1. Tạo project trong [Firebase Console](https://console.firebase.google.com/), đăng ký một **Web app** để lấy cấu hình Firebase JS SDK. Dự án vẫn là React Native CLI; không chuyển sang web hay Expo.

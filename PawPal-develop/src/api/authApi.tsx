@@ -1,5 +1,6 @@
 export {
   login,
+  loginWithGoogle,
   register,
   logout,
   resetPassword,
@@ -9,4 +10,5 @@ export {
   configureAuthStorage,
   isFirebaseConfigured,
 } from '../services/firebaseService';
+export { googleWebClientId } from '../services/firebaseConfig';
 export type { AuthUser } from '../services/authService';

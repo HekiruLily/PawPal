@@ -1,9 +1,21 @@
 import React from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import {
+  Image,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { colors, ui } from '../theme';
 export function AuthHero() {
+  const { height } = useWindowDimensions();
   return (
-    <View style={styles.hero}>
+    <View
+      style={[
+        styles.hero,
+        { height: Math.min(218, Math.max(140, height * 0.22)) },
+      ]}
+    >
       <Image
         source={require('../../assets/images/bath.jpg')}
         style={styles.image}
@@ -21,7 +33,6 @@ export function AuthHero() {
 }
 const styles = StyleSheet.create({
   hero: {
-    height: 232,
     width: '100%',
     maxWidth: 640,
     alignSelf: 'center',

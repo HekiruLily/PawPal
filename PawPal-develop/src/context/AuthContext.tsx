@@ -1,8 +1,10 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
   configureAuthStorage,
+  googleWebClientId,
   observeAuth,
   login,
+  loginWithGoogle,
   register,
   logout,
   resetPassword,
@@ -17,7 +19,9 @@ type AuthState = {
   loading: boolean;
   error: string;
   configured: boolean;
+  googleWebClientId: string;
   login: typeof login;
+  loginWithGoogle: typeof loginWithGoogle;
   register: typeof register;
   logout: typeof logout;
   resetPassword: typeof resetPassword;
@@ -31,9 +35,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     configureAuthStorage(authStorage);
     let live = true;
     let stop: (() => void) | undefined;
+    // Keep listening for a verified role, but don't block login indefinitely.
+    const restoreTimer = setTimeout(() => {
+      if (live) {
+        setLoading(false);
+        setError('Chưa khôi phục được phiên. Kiểm tra mạng hoặc đăng nhập lại.');
+      }
+    }, 15000);
     try {
       stop = observeAuth(
         value => {
+          clearTimeout(restoreTimer);
           if (live) {
             setUser(value);
             setLoading(false);
@@ -41,6 +53,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
         },
         reason => {
+          clearTimeout(restoreTimer);
           if (live) {
             setUser(null);
             setError(errorMessage(reason));
@@ -49,11 +62,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         },
       );
     } catch (reason) {
+      clearTimeout(restoreTimer);
       setError(errorMessage(reason));
       setLoading(false);
     }
     return () => {
       live = false;
+      clearTimeout(restoreTimer);
       stop?.();
     };
   }, []);
@@ -64,7 +79,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loading,
         error,
         configured: isFirebaseConfigured(),
+        googleWebClientId,
         login,
+        loginWithGoogle,
         register,
         logout,
         resetPassword,

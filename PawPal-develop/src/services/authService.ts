@@ -1,12 +1,14 @@
 import {
   createUserWithEmailAndPassword,
+  GoogleAuthProvider,
+  signInWithCredential,
   onAuthStateChanged,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
   updateProfile,
 } from 'firebase/auth';
-import { onValue, ref, set } from 'firebase/database';
+import { onValue, ref, runTransaction, set } from 'firebase/database';
 import { getFirebase } from './firebaseService';
 
 export type AuthUser = {
@@ -73,6 +75,24 @@ export async function login(email: string, password: string) {
     password,
   );
   return { username: result.user.email || email, uid: result.user.uid };
+}
+export async function loginWithGoogle(idToken: string) {
+  const { auth, database } = getFirebase();
+  const { user } = await signInWithCredential(
+    auth,
+    GoogleAuthProvider.credential(idToken),
+  );
+  const email = user.email;
+  if (auth.currentUser?.uid !== user.uid || !email) return;
+  // Preserve existing profiles, including accounts linked to a password.
+  await runTransaction(
+    ref(database, `users/${user.uid}`),
+    current =>
+      current == null
+        ? { name: (user.displayName?.trim() || email).slice(0, 60), email }
+        : undefined,
+    { applyLocally: false },
+  );
 }
 export async function register(name: string, email: string, password: string) {
   const { auth, database } = getFirebase();

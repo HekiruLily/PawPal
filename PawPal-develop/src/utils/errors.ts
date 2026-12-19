@@ -17,6 +17,10 @@ export function errorMessage(error: unknown): string {
     return 'Bạn không có quyền thao tác hoặc dữ liệu đang được sử dụng trong lịch hẹn.';
   const value = error as { code?: string; message?: string };
   switch (value?.code) {
+    case 'auth/account-exists-with-different-credential':
+      return 'Email đã có tài khoản. Hãy đăng nhập bằng phương thức trước đây.';
+    case 'auth/operation-not-allowed':
+      return 'Phương thức đăng nhập này chưa được bật trên Firebase.';
     case 'auth/invalid-email':
       return 'Địa chỉ email chưa đúng định dạng.';
     case 'auth/invalid-credential':
