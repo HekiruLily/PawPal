@@ -9,6 +9,9 @@ export const firebaseConfig = {
   appId: '1:1017876063946:web:507e796d02884cbc593633',
 };
 
+export const googleWebClientId =
+  '1017876063946-sem76auupe1ruuuq1re345r33v6d6h6m.apps.googleusercontent.com';
+
 export const cloudinaryConfig = {
   cloudName: 'uowipkpx',
   unsignedPreset: 'pawpal_unsigned',

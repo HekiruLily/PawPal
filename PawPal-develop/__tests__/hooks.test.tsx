@@ -1,11 +1,63 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
+import { useAuth } from '../src/hooks/useAuth';
 import { usePets } from '../src/hooks/usePets';
 import { useServices } from '../src/hooks/useServices';
 import * as petApi from '../src/api/petApi';
 import * as serviceApi from '../src/api/serviceApi';
 jest.mock('../src/api/petApi', () => ({ observePets: jest.fn() }));
 jest.mock('../src/api/serviceApi', () => ({ observeServices: jest.fn() }));
+
+const mockGoogleLogin = jest.fn();
+const mockSelect = jest.fn();
+jest.mock('../src/context/AuthContext', () => ({
+  useAuth: () => ({
+    loginWithGoogle: mockGoogleLogin,
+    googleWebClientId: 'web-client',
+    error: '',
+  }),
+}));
+jest.mock('@react-native-google-signin/google-signin', () => ({
+  GoogleSignin: {
+    configure: jest.fn(),
+    hasPlayServices: jest.fn().mockResolvedValue(true),
+    signIn: () => mockSelect(),
+    signOut: jest.fn(),
+  },
+  statusCodes: { SIGN_IN_CANCELLED: 'cancelled' },
+}));
+
+test('Google sign-in ignores cancellation and only passes a valid token to Firebase', async () => {
+  let auth: ReturnType<typeof useAuth>;
+  function Probe() {
+    auth = useAuth();
+    return null;
+  }
+  let tree: TestRenderer.ReactTestRenderer;
+  await act(() => {
+    tree = TestRenderer.create(<Probe />);
+  });
+  mockSelect.mockResolvedValueOnce({ type: 'cancelled' });
+  await act(async () => {
+    await auth!.loginWithGoogle();
+  });
+  expect(auth!.error).toBe('');
+  expect(auth!.busy).toBe(false);
+  expect(mockGoogleLogin).not.toHaveBeenCalled();
+  mockSelect.mockResolvedValueOnce({ type: 'success', data: { idToken: null } });
+  await act(async () => {
+    await auth!.loginWithGoogle();
+  });
+  expect(auth!.error).toContain('Google');
+  expect(mockGoogleLogin).not.toHaveBeenCalled();
+  mockSelect.mockResolvedValueOnce({ type: 'success', data: { idToken: 'demo' } });
+  await act(async () => {
+    await auth!.loginWithGoogle();
+  });
+  expect(mockGoogleLogin).toHaveBeenCalledWith('demo');
+  expect(auth!.error).toBe('');
+  await act(() => tree!.unmount());
+});
 
 test('pet listener is removed on account change and unmount', async () => {
   const stop = jest.fn();

@@ -2,6 +2,30 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth as useAuthContext } from '../context/AuthContext';
 import { errorMessage } from '../utils/errors';
 
+async function selectGoogleAccount(webClientId: string) {
+  const { GoogleSignin, statusCodes }: typeof import('@react-native-google-signin/google-signin') =
+    require('@react-native-google-signin/google-signin');
+  try {
+    await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+    GoogleSignin.configure({ webClientId });
+    const result = await GoogleSignin.signIn();
+    if (result.type === 'cancelled') return null;
+    // Keep the Firebase session only, so users can switch accounts next time.
+    await GoogleSignin.signOut();
+    if (result.data.idToken) return result.data.idToken;
+  } catch (reason) {
+    const code = (reason as { code?: string })?.code;
+    if (code === statusCodes.SIGN_IN_CANCELLED) return null;
+    if (code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
+      throw new Error('Vui lòng cài đặt hoặc cập nhật Google Play Services.');
+    }
+    if (code === '10' || code === 'DEVELOPER_ERROR') {
+      throw new Error('Cần kiểm tra SHA-1 và cấu hình Google của ứng dụng.');
+    }
+  }
+  throw new Error('Không thể đăng nhập Google. Kiểm tra mạng rồi thử lại.');
+}
+
 export function useAuth() {
   const auth = useAuthContext();
   const [busy, setBusy] = useState(false);
@@ -46,6 +70,11 @@ export function useAuth() {
           throw new Error('Nhập email hợp lệ và mật khẩu.');
         }
         await auth.login(email, password);
+      }),
+    loginWithGoogle: () =>
+      perform(async () => {
+        const token = await selectGoogleAccount(auth.googleWebClientId);
+        if (token && live.current) await auth.loginWithGoogle(token);
       }),
     register: (
       name: string,
