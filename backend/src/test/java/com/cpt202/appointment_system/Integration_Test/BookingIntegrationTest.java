@@ -564,6 +564,24 @@ class BookingIntegrationTest {
         Map<String,Object> tomorrow = reports.report("all", day.plusDays(1), day.plusDays(1), true);
         assertEquals(0L, tomorrow.get("totalAppointments"));
     }
+    @Test void dashboardMatchesReportAndGlobalTotalsEvenForEmptyPeriod() {
+        for (String period : List.of("7", "all")) {
+            Map<String,Object> expected = reports.dashboard(period, true);
+            Map<String,Object> actual = reports.dashboardSummary(period);
+            assertEquals(new java.util.ArrayList<>((java.util.Collection<?>)expected.remove("daily")), new java.util.ArrayList<>((java.util.Collection<?>)actual.remove("daily")));
+            assertEquals(expected, actual);
+            if ("7".equals(period)) booking.create(customer, form(pet, bath));
+        }
+    }
+    @Test void homeReturnsOnlyOwnersNextActiveVisit() {
+        booking.create(customer, form(pet, bath));
+        assertTrue(booking.nextForCustomer(other).isEmpty());
+        assertEquals(booking.list(customer, false, null, null, 0, 1, "upcoming"), booking.nextForCustomer(customer));
+        assertFalse(catalog.groomers(false, null).get(0).containsKey("upcomingAppointmentCount"));
+        Appointment row = appointments.findAll().get(0);
+        row.setStatus("cancelled"); appointments.saveAndFlush(row);
+        assertTrue(booking.nextForCustomer(customer).isEmpty());
+    }
     @Test void upcomingStaffCountsUseOnlyFutureOpenAppointments() {
         booking.create(customer, form(pet, bath));
         assertEquals(1L, catalog.groomers(true, null).get(0).get("upcomingAppointmentCount"));
@@ -611,6 +629,26 @@ class BookingIntegrationTest {
         bath.setDiscountPercent(15); bath.setPromotionStart(LocalDate.now(ApiViews.ZONE)); bath.setPromotionEnd(LocalDate.now(ApiViews.ZONE).plusDays(6)); services.save(bath);
         BookingForm f = form(pet, bath); assertEquals(153000L, f.getExpectedTotal());
         assertEquals(27000L, booking.create(customer, f).get("discount"));
+    }
+    @Test void concurrentConfirmationFromTwoSessionsCommitsOnce() throws Exception {
+        booking.create(customer, form(pet, bath));
+        Appointment row = appointments.findAll().get(0);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CyclicBarrier gate = new CyclicBarrier(2);
+        try {
+            Callable<Integer> confirm = () -> {
+                var login = session(manager);
+                gate.await(5, TimeUnit.SECONDS);
+                return mvc.perform(post("/maintain/api/appointments/" + row.getAid() + "/status").session(login)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"confirmed\",\"version\":" + row.getVersion() + "}"))
+                        .andReturn().getResponse().getStatus();
+            };
+            var first = pool.submit(confirm);
+            var second = pool.submit(confirm);
+            assertEquals(Set.of(200,409), new HashSet<>(List.of(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS))));
+            assertEquals("confirmed", appointments.findAll().get(0).getStatus());
+        } finally { pool.shutdownNow(); }
     }
     @Test void simultaneousRequestsForSameSlotHaveOnlyOneWinner() throws Exception {
         BookingForm a = form(pet, bath), b = form(otherPet, bath);

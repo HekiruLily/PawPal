@@ -22,6 +22,8 @@ public class BookingService {
     @org.springframework.beans.factory.annotation.Autowired private FirebaseBridgeService firebase;
     @org.springframework.beans.factory.annotation.Autowired private FirebaseBookingService firebaseBookings;
     // A local duplicate never needs a second RTDB guard. SQL still arbitrates between machines.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.cpt202.appointment_system.Config.BookingDataSourceConfig.BookingPools onlinePools;
     private record PendingBooking(String uid, String pet, Integer staff, Instant start) {}
     private final Set<PendingBooking> pendingBookings = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final AppointmentRepo appointments;
@@ -114,25 +116,53 @@ public class BookingService {
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public Map<String, Object> create(User user, BookingForm form) {
         PendingBooking key = user.getFirebaseUid() == null || form.getStartTime() == null ? null
-                : new PendingBooking(user.getFirebaseUid(), FirebaseService.key(form.getFirebasePetId()),
-                        form.getGroomerId(), form.getStartTime().toInstant());
+                : form.getGroomerId() == null
+                    ? new PendingBooking(user.getFirebaseUid(), FirebaseService.key(form.getFirebasePetId()), null, form.getStartTime().toInstant())
+                    : new PendingBooking(null, null, form.getGroomerId(), form.getStartTime().toInstant());
         if (key != null && !pendingBookings.add(key))
-            throw new ApiException(409, "Lịch này đang được xử lý. Hãy kiểm tra lịch hẹn trước khi gửi lại.");
+            throw new ApiException(409, "Khung giờ đang được xử lý. Hãy kiểm tra lại trước khi gửi yêu cầu mới.");
         try {
             return firebaseBookings.reserved(user, form, firebaseLock -> {
                 FirebaseBridgeService.Selection prepared = firebase.prepare(user, form);
-                return writes.execute(status -> create(user, form, prepared, firebaseLock));
+                java.util.function.Supplier<Map<String,Object>> save =
+                        () -> writes.execute(status -> create(user, form, prepared, firebaseLock));
+                return useSlotLocks(form, prepared) ? onlinePools.withSlotSession(save) : save.get();
             });
         } finally {
             if (key != null) pendingBookings.remove(key);
         }
     }
+    private boolean useSlotLocks(BookingForm form, FirebaseBridgeService.Selection prepared) {
+        return onlinePools != null && prepared != null && form.getGroomerId() != null;
+    }
+
+    // validTime enforces half-hour starts. Acquire every touched bucket together with
+    // shared locks on the store and staff; edits and auto-assignment still take exclusive locks.
+    private record Slot(int staff, long first, int count) {
+        String key(int i) { return "pawpal:staff:" + staff + ":" + (first + i); }
+    }
+
+    private Object[] reserveStaff(int gid, OffsetDateTime start, int minutes) {
+        require(start != null && minutes > 0 && minutes <= 1440, "Giờ hoặc thời lượng không hợp lệ.");
+        Slot slot = new Slot(gid, start.toEpochSecond() / 1800, (minutes + 29) / 30);
+        StringBuilder sql = new StringBuilder("select s,g from Store s left join fetch s.hours left join fetch s.closures "
+                + "join Groomer g on g.gid=:gid where s.id=1");
+        for (int i = 0; i < slot.count(); i++)
+            sql.append(" and function('get_lock', :slot").append(i).append(",0)=1");
+        var query = entities.createQuery(sql.toString(), Object[].class)
+                .setLockMode(LockModeType.PESSIMISTIC_READ).setParameter("gid", gid);
+        for (int i = 0; i < slot.count(); i++) query.setParameter("slot" + i, slot.key(i));
+        var rows = query.getResultList();
+        if (rows.isEmpty()) throw new ApiException(409, "Nhân viên không còn trống trong khung giờ này.");
+        return rows.get(0);
+    }
+
     private Map<String, Object> create(User user, BookingForm form, FirebaseBridgeService.Selection prepared, String firebaseLock) {
         require(Integer.valueOf(0).equals(user.getType()), "Chỉ khách hàng được đặt lịch.");
         require(user.getFirebaseUid() == null || user.getPhoneNumber() != null && user.getPhoneNumber().matches("[+0-9() .-]{7,20}"),
                 "Cập nhật số điện thoại trong hồ sơ trước khi đặt lịch.");
-        Store store = stores.lockForBooking();
-        List<Groomer> staff = lockStaff(form.getGroomerId());
+        Store store;
+        List<Groomer> staff;
         ServiceType linkedService = null;
         Pet linkedPet = null;
         List<ScheduleEntry> existing = null;
@@ -140,6 +170,14 @@ public class BookingService {
             // A losing request must not resync the whole catalog while holding the schedule lock.
             List<AppointmentItem> preview = pricedItems(firebase.preview(form, prepared));
             checkQuote(form, preview);
+            if (useSlotLocks(form, prepared)) {
+                var row = reserveStaff(form.getGroomerId(), form.getStartTime(), duration(preview));
+                store = (Store) row[0];
+                staff = List.of((Groomer) row[1]);
+            } else {
+                store = stores.lockForBooking();
+                staff = lockStaff(form.getGroomerId());
+            }
             Instant previewStart = validTime(store, form.getStartTime(), duration(preview));
             Instant previewEnd = previewStart.plusSeconds(duration(preview) * 60L);
             // Lock staff, then pet, before reading the schedule. For the first booking the
@@ -154,6 +192,9 @@ public class BookingService {
             existing = linkedService == null ? appointments.findSchedule(from, to, now) : List.of();
             if (available(staff, existing, form.getGroomerId(), linkedPet.getPid(), previewStart, previewEnd, preview.get(0).isVeterinary(), null) == null)
                 throw new ApiException(409, "Khung giờ không còn nhân viên phù hợp hoặc thú cưng đã có lịch.");
+        } else {
+            store = stores.lockForBooking();
+            staff = lockStaff(form.getGroomerId());
         }
         List<ServiceType> synced = firebase.selection(user, form, prepared, linkedPet, linkedService);
         Pet pet = ownedPet(user, form.getPetId(), prepared == null);
@@ -221,8 +262,20 @@ public class BookingService {
         // Match create/edit lock order. Admin hours and closures take the exclusive store lock.
         boolean checkSchedule = target == null || "confirmed".equals(AppointmentStatus.normalize(target));
         Store store = checkSchedule ? stores.lockForBooking() : null;
-        List<Groomer> staff = groomerId == null ? groomers.lockSchedule() : lockStaff(groomerId);
-        Appointment a = locked(id); checkVersion(a, version);
+        boolean confirmingAssigned = groomerId == null && target != null && checkSchedule;
+        // Confirming an existing reservation consumes no new capacity. Exclude staff changes
+        // and new bookings, but let other confirmations check disjoint windows concurrently.
+        List<Groomer> staff = confirmingAssigned ? groomers.readScheduleForConfirmation()
+                : groomerId == null ? groomers.lockSchedule() : lockStaff(groomerId);
+        List<ScheduleEntry> window = null;
+        if (confirmingAssigned) {
+            var check = appointments.lockConfirmationWindow(id, Timestamp.from(Instant.now()));
+            if (check == null) throw new ApiException(404, "Không tìm thấy lịch hẹn.");
+            if (check.getConflicts() != 0) throw new ApiException(409, "Nhân viên hoặc thú cưng đã có lịch.");
+            window = List.of();
+        }
+        Appointment a = window == null ? locked(id) : loadLocked(id);
+        checkVersion(a, version);
         String current = AppointmentStatus.current(a);
         String next = target == null ? current : AppointmentStatus.normalize(target);
         boolean assignOnly = target == null && groomerId != null;
@@ -236,7 +289,9 @@ public class BookingService {
             if (groomerId == null && a.getGroomer() == null)
                 throw new ApiException(409, "Vui lòng chọn nhân viên phù hợp.");
             Integer picked = groomerId == null ? a.getGroomer().getGid() : groomerId;
-            Groomer g = available(staff, appointments.lockScheduleEntries(a.getStartTime(), a.getFinishTime(), Timestamp.from(Instant.now())), picked,
+            if (window == null)
+                window = appointments.lockScheduleEntries(a.getStartTime(), a.getFinishTime(), Timestamp.from(Instant.now()));
+            Groomer g = available(staff, window, picked,
                     a.getPet().getPid(), a.getStartTime().toInstant(), a.getFinishTime().toInstant(), ApiViews.items(a).get(0).isVeterinary(), a.getAid());
             if (g == null) throw new ApiException(409, "Nhân viên không phù hợp hoặc khung giờ bị trùng.");
             a.setGroomer(g);
@@ -250,6 +305,11 @@ public class BookingService {
     }
     public List<Map<String, Object>> list(User user, boolean manager, String status, String query) {
         return list(user, manager, status, query, null, null);
+    }
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.SUPPORTS, readOnly = true)
+    public List<Map<String, Object>> nextForCustomer(User customer) {
+        return appointments.nextForCustomer(customer.getUid(), Timestamp.from(Instant.now())).stream()
+                .map(ApiViews::appointment).collect(Collectors.toList());
     }
     public List<Map<String, Object>> list(User user, boolean manager, String status, String query, Integer page, Integer size) {
         return list(user, manager, status, query, page, size, "all");
@@ -305,6 +365,9 @@ public class BookingService {
     private Appointment locked(Integer id) {
         // Lock only the appointment before fetching its associations in one statement.
         if (appointments.lockAppointmentId(id) == null) throw new ApiException(404, "Không tìm thấy lịch hẹn.");
+        return loadLocked(id);
+    }
+    private Appointment loadLocked(Integer id) {
         Appointment a = entities.getReference(Appointment.class, id);
         if (entities.getEntityManagerFactory().getPersistenceUnitUtil().isLoaded(a)) {
             entities.refresh(a, LockModeType.PESSIMISTIC_WRITE);

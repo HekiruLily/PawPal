@@ -2,6 +2,10 @@ package com.cpt202.appointment_system.Config;
 
 import com.zaxxer.hikari.HikariDataSource;
 import java.util.Map;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.function.Supplier;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import javax.persistence.EntityManagerFactory;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceProperties;
 import org.springframework.boot.context.properties.bind.Bindable;
@@ -29,12 +33,15 @@ public class BookingDataSourceConfig {
         HikariDataSource writes = general;
         if (limit >= 2) {
             writes = pool(properties, environment);
-            int reserved = Math.min(2, limit - 1);
+            // Keep two general connections available for concurrent home reads at the default limit.
+            int reserved = Math.min(3, Math.max(1, limit - 2));
             general.setMaximumPoolSize(limit - reserved);
+            general.setMinimumIdle(Math.min(3, limit - reserved));
             writes.setMaximumPoolSize(reserved);
             writes.setTransactionIsolation("TRANSACTION_READ_COMMITTED");
             writes.setAutoCommit(false);
-            writes.setMinimumIdle(1);
+            writes.setMinimumIdle(reserved);
+            writes.addDataSourceProperty("useLocalTransactionState", "true");
             // Start the lazy pool before accepting traffic, not inside the first reservation.
             try (var connection = writes.getConnection()) {
                 if (connection.getAutoCommit() || connection.getTransactionIsolation() != java.sql.Connection.TRANSACTION_READ_COMMITTED)
@@ -70,6 +77,39 @@ public class BookingDataSourceConfig {
 
     public final class BookingPools extends AbstractRoutingDataSource implements AutoCloseable {
         private final HikariDataSource general, writes;
+        private final ThreadLocal<SingleConnectionDataSource> slotSession = new ThreadLocal<>();
+
+        // MySQL named locks belong to a physical session, not the transaction. Keep the
+        // connection checked out until Spring has committed or rolled back, then release.
+        public <T> T withSlotSession(Supplier<T> work) {
+            if (slotSession.get() != null) throw new IllegalStateException("Nested booking session");
+            Connection connection;
+            try {
+                connection = writes.getConnection();
+            } catch (SQLException e) {
+                throw new com.cpt202.appointment_system.Common.ApiException(503, "Không lấy được kết nối đặt lịch.");
+            }
+            try {
+                slotSession.set(new SingleConnectionDataSource(connection, true));
+                return work.get();
+            } finally {
+                slotSession.remove();
+                try (var statement = connection.createStatement()) {
+                    statement.execute("select release_all_locks()");
+                } catch (SQLException e) {
+                    // Never lend a connection with unverified lock state to the next request.
+                    writes.evictConnection(connection);
+                    org.slf4j.LoggerFactory.getLogger(BookingPools.class).warn("Discarded booking session after lock cleanup failure", e);
+                } finally {
+                    org.springframework.jdbc.support.JdbcUtils.closeConnection(connection);
+                }
+            }
+        }
+
+        @Override protected javax.sql.DataSource determineTargetDataSource() {
+            var session = slotSession.get();
+            return session == null ? super.determineTargetDataSource() : session;
+        }
 
         BookingPools(HikariDataSource general, HikariDataSource writes) {
             this.general = general;
@@ -79,7 +119,12 @@ public class BookingDataSourceConfig {
         }
 
         @Override protected Object determineCurrentLookupKey() {
-            return Boolean.TRUE.equals(startingWrite.get());
+            if (!Boolean.TRUE.equals(startingWrite.get()) || writes == general) return false;
+            // Spring also applies READ_COMMITTED on general connections. Borrow only when
+            // a spare is available so ordinary reads still have a connection.
+            var shared = general.getHikariPoolMXBean();
+            return writes.getHikariPoolMXBean().getIdleConnections() > 0
+                    || shared == null || shared.getIdleConnections() < 2;
         }
 
         @Override public void close() {

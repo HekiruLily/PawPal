@@ -148,11 +148,20 @@ class FirebaseBridgeIntegrationTest {
         verify(firebase).remove(startsWith("petBookings/alice/-pet/spring_"));
     }
     @Test void duplicateWhileReservingIsRejectedAndFailureAllowsRetry() throws Exception {
+        checkConcurrentReservation(false);
+    }
+    @Test void sameStaffAndTimeRejectsAnotherPetBeforeSecondFirebaseWrite() throws Exception {
+        checkConcurrentReservation(true);
+    }
+    private void checkConcurrentReservation(boolean explicitStaff) throws Exception {
         var entered = new java.util.concurrent.CountDownLatch(1);
         var release = new java.util.concurrent.CountDownLatch(1);
         var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
         String path = "/Appointment/api/appointments";
-        String payload = body();
+        var request = (com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(body());
+        if (explicitStaff) request.put("groomerId", groomers.findAll().get(0).getGid());
+        String payload = request.toString();
+        String competing = explicitStaff ? request.put("firebasePetId", "other-pet").toString() : payload;
         doAnswer(call -> {
             entered.countDown();
             assertTrue(release.await(10, java.util.concurrent.TimeUnit.SECONDS));
@@ -163,11 +172,12 @@ class FirebaseBridgeIntegrationTest {
                     .contentType(MediaType.APPLICATION_JSON).content(payload)).andReturn().getResponse().getStatus());
             assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS));
             mvc.perform(post(path).header("Authorization", "Bearer valid").contentType(MediaType.APPLICATION_JSON)
-                    .content(payload)).andExpect(status().isConflict());
+                    .content(competing)).andExpect(status().isConflict());
             verify(firebase, times(1)).write(startsWith("petBookings/"), any());
             release.countDown();
             assertEquals(503, first.get(5, java.util.concurrent.TimeUnit.SECONDS));
-            send(path);
+            mvc.perform(post(path).header("Authorization", "Bearer valid")
+                    .contentType(MediaType.APPLICATION_JSON).content(payload)).andExpect(status().isOk());
             assertEquals(1, appointments.count());
         } finally {
             release.countDown();

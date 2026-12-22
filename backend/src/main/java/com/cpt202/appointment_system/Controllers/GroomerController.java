@@ -27,7 +27,7 @@ public class GroomerController {
     @Autowired private com.cpt202.appointment_system.Services.SessionService sessions;
     @GetMapping("/api/groomers") @org.springframework.web.bind.annotation.ResponseBody
     public Result<?> groomers(@RequestParam(required=false) String q, javax.servlet.http.HttpSession session) {
-        sessions.user(session); return Result.success(catalog.groomers(false, q), "OK");
+        sessions.user(session); return Result.success(catalog.publicGroomers(q), "OK");
     }
 
 

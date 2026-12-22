@@ -69,12 +69,18 @@ public class CatalogService {
         require(s.getFirebaseKey() == null, "Dịch vụ liên kết phải được sửa tại danh mục Firebase.");
         s.setActive(active); return s;
     }
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.SUPPORTS, readOnly = true)
+    public List<Map<String, Object>> publicGroomers(String query) {
+        return groomers(false, query);
+    }
     public List<Map<String, Object>> groomers(boolean manager, String query) {
         String q = com.cpt202.appointment_system.Utils.TextUtil.search(query);
         Map<Integer, Long> upcoming = new HashMap<>();
-        for (Object[] count : appointments.countUpcomingByGroomer(java.sql.Timestamp.from(Instant.now())))
-            upcoming.put(((Number)count[0]).intValue(), ((Number)count[1]).longValue());
-        return groomers.findAll().stream().filter(g -> manager || !Boolean.FALSE.equals(g.getAcceptingAppointments()))
+        if (manager) {
+            for (Object[] count : appointments.countUpcomingByGroomer(java.sql.Timestamp.from(Instant.now())))
+                upcoming.put(((Number)count[0]).intValue(), ((Number)count[1]).longValue());
+        }
+        return (manager ? groomers.findAll() : groomers.acceptingStaff()).stream()
                 .filter(g -> com.cpt202.appointment_system.Utils.TextUtil.search(g.getName() + " " + g.getTitle() + " " + g.getSpecialties()).contains(q)).map(g -> {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("gid", g.getGid()); m.put("name", g.getName()); m.put("gender", g.getGender()); m.put("rank", g.getRank());
@@ -86,7 +92,8 @@ public class CatalogService {
             m.put("address", manager ? address : ""); m.put("phoneNumber", manager ? g.getPhoneNumber() : "");
             m.put("description", Arrays.stream(description.split("\\r?\\n")).filter(l -> !l.startsWith("Địa chỉ:")).collect(Collectors.joining("\n")));
             m.put("acceptingAppointments", !Boolean.FALSE.equals(g.getAcceptingAppointments()));
-            m.put("upcomingAppointmentCount", upcoming.getOrDefault(g.getGid(), 0L)); return m;
+            if (manager) m.put("upcomingAppointmentCount", upcoming.getOrDefault(g.getGid(), 0L));
+            return m;
         }).collect(Collectors.toList());
     }
     @Transactional

@@ -14,8 +14,21 @@ import com.cpt202.appointment_system.Models.Groomer;
 import com.cpt202.appointment_system.Models.User;
 
 public interface AppointmentRepo extends JpaRepository<Appointment, Integer> {
-    String BUSY_WINDOW = "from Appointment a where a.startTime < :end and a.finishTime > :start "
-            + "and (lower(a.status) in ('confirmed','accepted') or lower(coalesce(a.status,'pending')) = 'pending' and a.startTime > :now)";
+    String BUSY_STATUS = "(lower(a.status) in ('confirmed','accepted') or lower(coalesce(a.status,'pending')) = 'pending' and a.startTime > :now)";
+    String BUSY_WINDOW = "from Appointment a where a.startTime < :end and a.finishTime > :start and " + BUSY_STATUS;
+
+    // The assigned pending visit already occupies its window. Lock the target by PK;
+    // an overlapping-row locking scan would also wait behind unrelated confirmations.
+    interface ConfirmationCheck {
+        Integer getAid();
+        Long getConflicts();
+    }
+    @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select target.aid as aid, (select count(a.aid) from Appointment a where a.aid<>target.aid "
+            + "and (a.groomer.gid=target.groomer.gid or a.pet.pid=target.pet.pid) "
+            + "and a.startTime < target.finishTime and a.finishTime > target.startTime and " + BUSY_STATUS
+            + ") as conflicts from Appointment target where target.aid=:id")
+    ConfirmationCheck lockConfirmationWindow(@Param("id") Integer id, @Param("now") Timestamp now);
     String BUSY_SCHEDULE = "select new com.cpt202.appointment_system.Models.ScheduleEntry(a.aid, a.pet.pid, a.pet.firebaseKey, a.groomer.gid, a.startTime, a.finishTime, a.status) "
             + BUSY_WINDOW + " order by a.aid";
     interface StaffVisit {
@@ -66,6 +79,15 @@ public interface AppointmentRepo extends JpaRepository<Appointment, Integer> {
 
     @Query("select a.firebaseLockKey, a.status, a.startTime from Appointment a where a.firebaseLockKey in :paths")
     List<Object[]> bookingGuards(@Param("paths") List<String> paths);
+    // Fetch items only for the first upcoming appointment, without paginating a collection join.
+    String UPCOMING = "x.user.uid=:owner and x.startTime>:now and lower(coalesce(x.status,'pending')) in ('pending','confirmed','accepted')";
+    @Query("select distinct a from Appointment a left join fetch a.pet left join fetch a.user "
+            + "left join fetch a.groomer left join fetch a.serviceType left join fetch a.items "
+            + "where a.user.uid=:owner and a.startTime>:now and lower(coalesce(a.status,'pending')) in ('pending','confirmed','accepted') "
+            + "and not exists (select x.aid from Appointment x where " + UPCOMING
+            + " and (x.startTime<a.startTime or (x.startTime=a.startTime and x.aid<a.aid)))")
+    List<Appointment> nextForCustomer(@Param("owner") Integer owner, @Param("now") Timestamp now);
+
     String CURRENT_STATUS = "case when lower(coalesce(a.status, 'pending')) = 'accepted' then 'confirmed' "
             + "when lower(a.status) = 'finished' then 'completed' "
             + "when lower(coalesce(a.status, 'pending')) = 'pending' and a.startTime <= :now then 'expired' "
@@ -93,14 +115,23 @@ public interface AppointmentRepo extends JpaRepository<Appointment, Integer> {
     List<Appointment> findVisibleInWindow(@Param("owner") Integer owner, @Param("status") String status, @Param("now") Timestamp now,
             @Param("view") String view, @Param("dayStart") Timestamp dayStart, @Param("dayEnd") Timestamp dayEnd,
             org.springframework.data.domain.Pageable pageable);
-    @Query(value = "select cast(a.start_time as date), " + SQL_STATUS + ", count(*), sum(coalesce(bill.amount,floor(a.totalprice),0)), sum(coalesce(bill.amount,0)) "
-            + "from appointment a left join invoices bill on bill.aid=a.aid where " + SQL_PERIOD + "group by cast(a.start_time as date), " + SQL_STATUS
-            + " order by cast(a.start_time as date)", nativeQuery = true)
+    String DAILY = "select cast(a.start_time as date), " + SQL_STATUS + ", count(*), sum(coalesce(bill.amount,floor(a.totalprice),0)), sum(coalesce(bill.amount,0)) "
+            + "from appointment a left join invoices bill on bill.aid=a.aid where " + SQL_PERIOD + "group by cast(a.start_time as date), " + SQL_STATUS;
+    @Query(value = DAILY + " order by cast(a.start_time as date)", nativeQuery = true)
     List<Object[]> reportDaily(@Param("fromTime") Timestamp from, @Param("toTime") Timestamp to, @Param("now") Timestamp now);
-    @Query(value = "select case when i.aid is null then s.service_name else i.service_name end, count(*) "
-            + "from appointment a left join appointment_item i on i.aid=a.aid join service_type s on s.sid=a.sid where "
+    String SERVICE_NAME = "case when i.aid is null then s.service_name else i.service_name end";
+    String SERVICE_ROWS = "from appointment a left join appointment_item i on i.aid=a.aid join service_type s on s.sid=a.sid where "
             + SQL_PERIOD + " and (" + SQL_STATUS + ") not in ('cancelled','rejected','expired') "
-            + "group by case when i.aid is null then s.service_name else i.service_name end", nativeQuery = true)
+            + "group by " + SERVICE_NAME;
+    // One consistent snapshot, including global counts even if the period is empty.
+    @Query(value = "select d.*, 0 from (" + DAILY + ") d"
+            + " union all select null, " + SERVICE_NAME + ", count(*), 0, 0, 1 " + SERVICE_ROWS
+            + " union all select null, null, (select count(*) from user where type=0), "
+            + "(select count(*) from pet where deleted=false or deleted is null), "
+            + "(select count(*) from appointment a where " + SQL_STATUS + "='pending'), 2", nativeQuery = true)
+    List<Object[]> dashboardSummary(@Param("fromTime") Timestamp from, @Param("toTime") Timestamp to, @Param("now") Timestamp now);
+
+    @Query(value = "select " + SERVICE_NAME + ", count(*) " + SERVICE_ROWS, nativeQuery = true)
     List<Object[]> reportServiceCounts(@Param("fromTime") Timestamp from, @Param("toTime") Timestamp to, @Param("now") Timestamp now);
 
     @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
