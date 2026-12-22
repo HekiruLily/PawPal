@@ -74,6 +74,10 @@ public class FirebaseService {
     }
     public record AuthenticatedAccount(Identity identity, Map<String, JsonNode> data) {}
     public AuthenticatedAccount authenticate(String token) {
+        return authenticate(token, uid -> {});
+    }
+    // The lookup may only read. No authorization or writes until revocation has passed.
+    public AuthenticatedAccount authenticate(String token, java.util.function.Consumer<String> lookup) {
         // Signature, issuer, audience and expiry must pass before trusting a path/UID.
         Identity claims = verify(token, false);
         String uid = key(claims.uid());
@@ -83,7 +87,7 @@ public class FirebaseService {
         try {
             // Revocation remains mandatory. Its network lookup can overlap the profile reads.
             revocation = readers.submit(() -> verify(token));
-            Map<String, JsonNode> data = readMany(List.of("roles/" + uid, "users/" + uid));
+            Map<String, JsonNode> data = readMany(List.of("roles/" + uid, "users/" + uid), () -> lookup.accept(uid));
             long remaining = deadline - System.nanoTime();
             if (remaining <= 0) throw new java.util.concurrent.TimeoutException();
             Identity trusted = revocation.get(remaining, java.util.concurrent.TimeUnit.NANOSECONDS);
@@ -106,11 +110,15 @@ public class FirebaseService {
             8, 8, 0L, java.util.concurrent.TimeUnit.MILLISECONDS, new java.util.concurrent.ArrayBlockingQueue<>(128),
             new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
     public Map<String, JsonNode> readMany(Collection<String> paths) {
+        return readMany(paths, () -> {});
+    }
+    private Map<String, JsonNode> readMany(Collection<String> paths, Runnable whileReading) {
         Map<String, java.util.concurrent.Future<JsonNode>> pending = new LinkedHashMap<>();
         long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(readTimeoutMs);
         boolean complete = false;
         try {
             for (String path : new LinkedHashSet<>(paths)) pending.put(path, readers.submit(() -> read(path)));
+            whileReading.run();
             Map<String, JsonNode> values = new LinkedHashMap<>();
             for (var entry : pending.entrySet()) {
                 long remaining = deadline - System.nanoTime();

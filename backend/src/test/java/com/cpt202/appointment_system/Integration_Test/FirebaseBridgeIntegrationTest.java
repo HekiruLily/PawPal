@@ -46,8 +46,10 @@ class FirebaseBridgeIntegrationTest {
         price = 180000; active = true; manager = false;
         when(firebase.verify("valid")).thenReturn(new FirebaseService.Identity("alice", "alice@pawpal.test"));
         when(firebase.verify("invalid")).thenThrow(new ApiException(401, "Invalid token"));
-        when(firebase.authenticate(anyString())).thenAnswer(call -> {
+        when(firebase.authenticate(anyString(), any())).thenAnswer(call -> {
             FirebaseService.Identity identity = firebase.verify(call.getArgument(0));
+            java.util.function.Consumer<String> lookup = call.getArgument(1);
+            lookup.accept(identity.uid());
             return new FirebaseService.AuthenticatedAccount(identity,
                     firebase.readMany(List.of("roles/" + identity.uid(), "users/" + identity.uid())));
         });
@@ -172,12 +174,25 @@ class FirebaseBridgeIntegrationTest {
             executor.shutdownNow();
         }
     }
+    @Test void cancelledWindowCanReuseLinkButCannotDoubleBook() throws Exception {
+        String path = "/Appointment/api/appointments";
+        JsonNode first = send(path);
+        mvc.perform(post(path + "/" + first.path("aid").asInt() + "/cancel?version=" + first.path("version").asInt())
+                .header("Authorization", "Bearer valid")).andExpect(status().isOk());
+        clearInvocations(bridge);
+        send(path);
+        verify(bridge).selection(any(), any(), any(), any(), any(ServiceType.class));
+        mvc.perform(post(path).header("Authorization", "Bearer valid")
+                .contentType(MediaType.APPLICATION_JSON).content(body())).andExpect(status().isConflict());
+        assertEquals(2, appointments.count());
+        assertEquals(1, services.count());
+    }
     @Test void conflictingFirebaseBookingDoesNotResyncCatalogUnderScheduleLock() throws Exception {
         send("/Appointment/api/appointments");
         clearInvocations(bridge);
         mvc.perform(post("/Appointment/api/appointments").header("Authorization", "Bearer valid")
                 .contentType(MediaType.APPLICATION_JSON).content(body())).andExpect(status().isConflict());
-        verify(bridge, never()).selection(any(User.class), any(BookingForm.class), any(FirebaseBridgeService.Selection.class), any(Pet.class));
+        verify(bridge, never()).selection(any(User.class), any(BookingForm.class), any(FirebaseBridgeService.Selection.class), any(Pet.class), nullable(ServiceType.class));
         assertEquals(1, appointments.count()); assertEquals(1, pets.count()); assertEquals(1, services.count());
     }
     @Test void quoteDoesNotWriteSqlCatalogAndUsesFreshFirebasePrices() throws Exception {

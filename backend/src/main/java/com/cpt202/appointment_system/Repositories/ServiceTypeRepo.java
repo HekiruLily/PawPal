@@ -16,6 +16,13 @@ public interface ServiceTypeRepo extends JpaRepository<ServiceType, Integer>{
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "packageItems")
     List<ServiceType> findByFirebaseKeyIn(java.util.Collection<String> firebaseKeys);
     
+    @Query("select distinct s from ServiceType s left join fetch s.packageItems where s.firebaseKey=:key "
+            + "and not exists (select a.aid " + AppointmentRepo.BUSY_WINDOW
+            + " and (:staff is null or a.groomer.gid=:staff or a.pet.pid=:pet))")
+    java.util.Optional<ServiceType> linkedWhenFree(@Param("key") String key, @Param("staff") Integer staff,
+            @Param("pet") Integer pet, @Param("start") java.sql.Timestamp start, @Param("end") java.sql.Timestamp end,
+            @Param("now") java.sql.Timestamp now);
+
     public ServiceType  findBySid(Integer sid);
 
     public List<ServiceType> findAll();

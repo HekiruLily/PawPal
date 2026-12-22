@@ -14,9 +14,36 @@ import com.cpt202.appointment_system.Models.Groomer;
 import com.cpt202.appointment_system.Models.User;
 
 public interface AppointmentRepo extends JpaRepository<Appointment, Integer> {
+    String BUSY_WINDOW = "from Appointment a where a.startTime < :end and a.finishTime > :start "
+            + "and (lower(a.status) in ('confirmed','accepted') or lower(coalesce(a.status,'pending')) = 'pending' and a.startTime > :now)";
     String BUSY_SCHEDULE = "select new com.cpt202.appointment_system.Models.ScheduleEntry(a.aid, a.pet.pid, a.pet.firebaseKey, a.groomer.gid, a.startTime, a.finishTime, a.status) "
-            + "from Appointment a where a.startTime < :end and a.finishTime > :start "
-            + "and (lower(a.status) in ('confirmed','accepted') or lower(coalesce(a.status,'pending')) = 'pending' and a.startTime > :now) order by a.aid";
+            + BUSY_WINDOW + " order by a.aid";
+    interface StaffVisit {
+        Groomer getStaff();
+        Integer getAid();
+        Integer getPetId();
+        String getPetKey();
+        Timestamp getStartTime();
+        Timestamp getFinishTime();
+        String getStatus();
+    }
+
+    // Keep idle staff and visits of unavailable staff (a pet can still be busy there).
+    @Query("select g as staff, a.aid as aid, p.pid as petId, p.firebaseKey as petKey, " +
+           "a.startTime as startTime, a.finishTime as finishTime, a.status as status " +
+           "from Groomer g left join Appointment a on a.groomer=g and a.startTime < ?2 and a.finishTime > ?1 " +
+           "and (lower(a.status) in ('confirmed','accepted') or lower(coalesce(a.status,'pending'))='pending' and a.startTime > ?3) " +
+           "left join a.pet p order by g.gid, a.aid")
+    List<StaffVisit> staffVisits(Timestamp start, Timestamp end, Timestamp now);
+
+    @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a.aid from Appointment a where a.aid=?1")
+    Integer lockAppointmentId(Integer aid);
+
+    @Query("select distinct a from Appointment a left join fetch a.pet left join fetch a.user " +
+           "left join fetch a.groomer left join fetch a.serviceType left join fetch a.items where a.aid=?1")
+    Appointment withDetails(Integer aid);
+
     @Query(BUSY_SCHEDULE)
     List<com.cpt202.appointment_system.Models.ScheduleEntry> findSchedule(@Param("start") Timestamp start, @Param("end") Timestamp end, @Param("now") Timestamp now);
 
@@ -66,8 +93,8 @@ public interface AppointmentRepo extends JpaRepository<Appointment, Integer> {
     List<Appointment> findVisibleInWindow(@Param("owner") Integer owner, @Param("status") String status, @Param("now") Timestamp now,
             @Param("view") String view, @Param("dayStart") Timestamp dayStart, @Param("dayEnd") Timestamp dayEnd,
             org.springframework.data.domain.Pageable pageable);
-    @Query(value = "select cast(a.start_time as date), " + SQL_STATUS + ", count(*), sum(coalesce(floor(a.totalprice),0)) "
-            + "from appointment a where " + SQL_PERIOD + "group by cast(a.start_time as date), " + SQL_STATUS
+    @Query(value = "select cast(a.start_time as date), " + SQL_STATUS + ", count(*), sum(coalesce(bill.amount,floor(a.totalprice),0)), sum(coalesce(bill.amount,0)) "
+            + "from appointment a left join invoices bill on bill.aid=a.aid where " + SQL_PERIOD + "group by cast(a.start_time as date), " + SQL_STATUS
             + " order by cast(a.start_time as date)", nativeQuery = true)
     List<Object[]> reportDaily(@Param("fromTime") Timestamp from, @Param("toTime") Timestamp to, @Param("now") Timestamp now);
     @Query(value = "select case when i.aid is null then s.service_name else i.service_name end, count(*) "
@@ -158,4 +185,17 @@ public interface AppointmentRepo extends JpaRepository<Appointment, Integer> {
     @Query(value = "select * from appointment where YEAR(finish_time) = :year", nativeQuery = true)
     public List<Appointment> findByYear(@Param("year") int year);
 
+    interface StoreVisit {
+        Integer getAid();
+        String getReference();
+        Timestamp getStartTime();
+        Timestamp getFinishTime();
+    }
+
+    // Only open visits can conflict. A closure needs just one local calendar day.
+    @Query("select a.aid as aid, a.reference as reference, a.startTime as startTime, a.finishTime as finishTime " +
+           "from Appointment a where ((lower(a.status)='pending' and a.startTime > ?1) " +
+           "or (lower(a.status) in ('confirmed','accepted') and (a.finishTime > ?1 or a.startTime > ?1))) " +
+           "and (?2 is null or a.startTime >= ?2) and (?3 is null or a.startTime < ?3) order by a.startTime")
+    List<StoreVisit> upcomingForStore(Timestamp now, Timestamp dayStart, Timestamp dayEnd);
 }

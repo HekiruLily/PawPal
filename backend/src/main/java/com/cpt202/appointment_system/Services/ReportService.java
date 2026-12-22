@@ -51,7 +51,7 @@ public class ReportService {
         java.sql.Timestamp now = java.sql.Timestamp.from(Instant.now());
         Map<String, Long> counts = new LinkedHashMap<>();
         for (String status : List.of("pending", "confirmed", "completed", "cancelled", "rejected", "expired")) counts.put(status, 0L);
-        Map<LocalDate, Map<String, Object>> daily = new TreeMap<>(); long revenue = 0, total = 0;
+        Map<LocalDate, Map<String, Object>> daily = new TreeMap<>(); long revenue = 0, total = 0, collected = 0;
         for (Object[] row : appointments.reportDaily(start, end, now)) {
             LocalDate date = row[0] instanceof java.sql.Date ? ((java.sql.Date)row[0]).toLocalDate() : LocalDate.parse(row[0].toString());
             String status = row[1].toString(); long count = ((Number)row[2]).longValue(), amount = ((Number)row[3]).longValue();
@@ -59,11 +59,11 @@ public class ReportService {
             boolean counted = !Set.of("cancelled", "rejected", "expired").contains(status);
             Map<String,Object> day = daily.computeIfAbsent(date, d -> new LinkedHashMap<>(Map.of("date", d, "appointments", 0L, "revenue", 0L)));
             if (counted) day.put("appointments", (Long)day.get("appointments") + count);
-            if ("completed".equals(status)) { revenue += amount; day.put("revenue", (Long)day.get("revenue") + amount); }
+            if ("completed".equals(status)) { collected += ((Number)row[4]).longValue(); revenue += amount; day.put("revenue", (Long)day.get("revenue") + amount); }
         }
         Map<String, Long> services = new LinkedHashMap<>();
         for (Object[] row : appointments.reportServiceCounts(start, end, now)) services.put((String)row[0], ((Number)row[1]).longValue());
-        Map<String,Object> out = new LinkedHashMap<>(); out.put("totalAppointments", total); out.put("revenue", revenue);
+        Map<String,Object> out = new LinkedHashMap<>(); out.put("totalAppointments", total); out.put("revenue", revenue); out.put("collected", collected);
         out.put("statusCounts", counts); out.put("serviceCounts", services); out.put("daily", daily.values());
         if (!summary) out.put("appointments", rows(period, from, to).stream().map(ApiViews::appointment).collect(Collectors.toList()));
         return out;

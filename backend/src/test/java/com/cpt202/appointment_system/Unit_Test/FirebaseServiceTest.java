@@ -14,14 +14,14 @@ class FirebaseServiceTest {
     @Test void revocationAndProfileReadsOverlapButOnlyFullyVerifiedIdentityIsReturned() {
         FirebaseService firebase = spy(new FirebaseService(false, "demo-pawpal", "", new ObjectMapper()));
         var identity = new FirebaseService.Identity("alice", "alice@pawpal.test");
-        CountDownLatch started = new CountDownLatch(3);
+        CountDownLatch started = new CountDownLatch(4);
         try {
             doReturn(identity).when(firebase).verify("token", false);
             doAnswer(call -> { started.countDown(); assertTrue(started.await(3, TimeUnit.SECONDS)); return identity; })
                     .when(firebase).verify("token");
             doAnswer(call -> { started.countDown(); assertTrue(started.await(3, TimeUnit.SECONDS)); return new ObjectMapper().nullNode(); })
                     .when(firebase).read(anyString());
-            assertEquals(identity, firebase.authenticate("token").identity());
+            assertEquals(identity, firebase.authenticate("token", uid -> { assertEquals("alice", uid); started.countDown(); }).identity());
             verify(firebase).verify("token", false);
             verify(firebase).verify("token");
         } finally { firebase.close(); }
@@ -30,7 +30,7 @@ class FirebaseServiceTest {
         FirebaseService firebase = spy(new FirebaseService(false, "demo-pawpal", "", new ObjectMapper()));
         try {
             doThrow(new ApiException(401, "invalid signature")).when(firebase).verify("invalid", false);
-            assertEquals(401, assertThrows(ApiException.class, () -> firebase.authenticate("invalid")).getStatus());
+            assertEquals(401, assertThrows(ApiException.class, () -> firebase.authenticate("invalid", uid -> org.junit.jupiter.api.Assertions.fail("unverified UID"))).getStatus());
             verify(firebase, never()).read(anyString());
             doReturn(new FirebaseService.Identity("alice", "alice@pawpal.test")).when(firebase).verify("revoked", false);
             doThrow(new ApiException(401, "revoked")).when(firebase).verify("revoked");

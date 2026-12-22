@@ -59,7 +59,7 @@ public class ManagerController {
     }
     @PostMapping("/api/appointments/{aid}/status")
     public Result<?> status(@org.springframework.web.bind.annotation.PathVariable Integer aid, @RequestBody AppointmentStatusForm input, javax.servlet.http.HttpSession session) {
-        return Result.success(booking.transition(sessions.manager(session), aid, input.getStatus(), input.getGroomerId(), input.getVersion()), "OK");
+        return Result.success(booking.transition(sessions.manager(session), aid, input.getStatus(), input.getGroomerId(), input.getVersion(), input.getPaymentMethod()), "OK");
     }
     @PostMapping("/api/appointments/{aid}/assign")
     public Result<?> assign(@org.springframework.web.bind.annotation.PathVariable Integer aid, @RequestBody AppointmentStatusForm input, javax.servlet.http.HttpSession session) {
