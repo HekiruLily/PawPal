@@ -490,9 +490,12 @@ public class BookingService {
         long started = System.nanoTime();
         var store = CompletableFuture.supplyAsync(stores::get, homeReads);
         var team = CompletableFuture.supplyAsync(() -> catalog.publicGroomers(null), homeReads);
+        int uid = customer.getUid();
+        var unread = CompletableFuture.supplyAsync(() -> notifications.unreadCount(uid), homeReads);
         var upcoming = nextForCustomer(customer);
         try {
-            Map<String, Object> data = Map.of("store", store.join(), "team", team.join(), "appointments", upcoming);
+            Map<String, Object> data = Map.of("store", store.join(), "team", team.join(), "appointments", upcoming,
+                    "unreadCount", unread.join());
             org.slf4j.LoggerFactory.getLogger(BookingService.class).debug("Home reads ms={}", (System.nanoTime()-started)/1000000);
             return data;
         } catch (java.util.concurrent.CompletionException failure) {
@@ -516,6 +519,19 @@ public class BookingService {
     }
     public List<Map<String, Object>> list(User user, boolean manager, String status, String query, Integer page, Integer size,
             String view, LocalDate date, Integer groomerId) {
+        return listPage(user, manager, status, query, page, size, view, date, groomerId, false).items();
+    }
+
+    public record ManagerQueue(List<Map<String,Object>> items, long total) {}
+
+    public ManagerQueue managerQueue(User manager, String status, String query, Integer page, Integer size,
+                                     String view, LocalDate date, Integer groomerId) {
+        require("all".equals(view) || "today".equals(view), "Nhóm lịch không hợp lệ.");
+        return listPage(manager, true, status, query, page, size, view, date, groomerId, true);
+    }
+
+    private ManagerQueue listPage(User user, boolean manager, String status, String query, Integer page, Integer size,
+                                  String view, LocalDate date, Integer groomerId, boolean includeTotal) {
         require(groomerId == null || manager && groomerId > 0, "Mã nhân viên phải là số nguyên dương.");
         require((page == null && size == null) || page != null && size != null && page >= 0 && page <= 100000 && size >= 1 && size <= 100,
                 "page từ 0 đến 100000, size từ 1 đến 100; cần truyền cả hai.");
@@ -528,11 +544,17 @@ public class BookingService {
         org.springframework.data.domain.Sort order = org.springframework.data.domain.Sort.by(direction, "startTime", "aid");
         if ("today".equals(view) || "agenda".equals(view)) {
             LocalDate today = now.toInstant().atZone(ApiViews.ZONE).toLocalDate();
-            if (date != null && !date.equals(today)) return List.of();
+            if (date != null && !date.equals(today)) return new ManagerQueue(List.of(), 0);
             date = today;
         }
         Timestamp dayStart = date == null ? null : Timestamp.from(date.atStartOfDay(ApiViews.ZONE).toInstant());
         Timestamp dayEnd = date == null ? null : Timestamp.from(date.plusDays(1).atStartOfDay(ApiViews.ZONE).toInstant());
+        boolean queue = manager && (includeTotal || filter == null && ("all".equals(view) || "today".equals(view)));
+        if (queue && q.isEmpty()) {
+            var window = page == null ? org.springframework.data.domain.Pageable.unpaged() : org.springframework.data.domain.PageRequest.of(page, size);
+            var rows = appointments.managerQueue(filter, now, dayStart, dayEnd, groomerId, window);
+            return new ManagerQueue(rows.map(ApiViews::appointment).getContent(), rows.getTotalElements());
+        }
         if (q.isEmpty()) {
             var pageable = page == null ? org.springframework.data.domain.Pageable.unpaged() : org.springframework.data.domain.PageRequest.of(page, size, order);
             // Unpaged requests preserve the existing API. New callers can bound results with page/size.
@@ -541,12 +563,15 @@ public class BookingService {
                 Comparator<Appointment> comparator = Comparator.comparing(Appointment::getStartTime).thenComparing(Appointment::getAid);
                 rows.sort(direction.isAscending() ? comparator : comparator.reversed());
             }
-            return rows.stream().map(ApiViews::appointment).collect(Collectors.toList());
+            return new ManagerQueue(rows.stream().map(ApiViews::appointment).collect(Collectors.toList()), rows.size());
         }
         // Keep accent-insensitive Vietnamese search across H2/MySQL; scan bounded SQL batches until the requested page is filled.
         List<Map<String,Object>> result = new ArrayList<>(); long skip = page == null ? 0 : (long)page * size;
+        long total = 0;
         for (int batch = 0; ; batch++) {
-            List<Appointment> rows = appointments.findVisibleInWindow(manager ? null : user.getUid(), filter, now, view, dayStart, dayEnd, groomerId,
+            List<Appointment> rows = queue
+                    ? appointments.managerQueue(filter, now, dayStart, dayEnd, groomerId, org.springframework.data.domain.PageRequest.of(batch, 100)).getContent()
+                    : appointments.findVisibleInWindow(manager ? null : user.getUid(), filter, now, view, dayStart, dayEnd, groomerId,
                     org.springframework.data.domain.PageRequest.of(batch, 100, order));
             for (Appointment a : rows) {
                 String ownerText = Objects.toString(a.getUser().getUsername(), "") + " " + Objects.toString(a.getUser().getName(), "");
@@ -554,11 +579,11 @@ public class BookingService {
                 String text = a.getAid() + " " + ApiViews.appointmentReference(a) + " " + ownerText + " "
                         + petName + " " + ApiViews.serviceNames(a);
                 if (!com.cpt202.appointment_system.Utils.TextUtil.search(text).contains(q)) continue;
-                if (skip > 0) { skip--; continue; }
+                if (total++ < skip || (size != null && result.size() == size)) continue;
                 result.add(ApiViews.appointment(a));
-                if (size != null && result.size() == size) return result;
+                if (!queue && size != null && result.size() == size) return new ManagerQueue(result, total);
             }
-            if (rows.size() < 100) return result;
+            if (rows.size() < 100) return new ManagerQueue(result, total);
         }
     }
     public Map<String, Object> detail(User user, Integer id) {

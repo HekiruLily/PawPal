@@ -14,6 +14,9 @@ public class NotificationService {
     private static final DateTimeFormatter SHOP_TIME = DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm").withZone(ApiViews.ZONE);
     private final NotificationRepo notifications;
     public NotificationService(NotificationRepo notifications) { this.notifications = notifications; }
+    public long unreadCount(int userId) {
+        return notifications.countByUserIdAndReadAtIsNull(userId);
+    }
     public void changed(Appointment a) {
         save(a, "Lịch " + (a.getReference() == null ? a.getAid() : a.getReference()) + ": " + AppointmentStatus.current(a));
     }

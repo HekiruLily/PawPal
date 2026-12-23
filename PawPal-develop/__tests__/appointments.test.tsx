@@ -582,6 +582,30 @@ test('cancellation removes the row before the page refill and a conflict reloads
   await act(() => tree!.unmount());
 });
 
+test('manager stops paging at the filtered total even for a full last page', async () => {
+  function Manager() {
+    value = useAppointments(true, { view: 'all', size: 1, includeTotal: true });
+    return null;
+  }
+  (appointmentApi.list as jest.Mock)
+    .mockResolvedValueOnce({ items: [row(1)], total: 2 })
+    .mockResolvedValueOnce({ items: [row(2)], total: 2 })
+    .mockResolvedValueOnce({ items: [], total: 0 });
+  let tree: Renderer.ReactTestRenderer;
+  await act(async () => {
+    tree = Renderer.create(<Manager />);
+  });
+  expect(value.total).toBe(2);
+  expect(value.hasMore).toBe(true);
+  await act(async () => { await value.loadMore(); });
+  expect(value.items).toEqual([row(1), row(2)]);
+  expect(value.hasMore).toBe(false);
+  await act(async () => { await value.reload(); });
+  expect(value.total).toBe(0);
+  expect(value.items).toEqual([]);
+  await act(() => tree!.unmount());
+});
+
 test('manager confirmation removes a pending row without reloading a complete page', async () => {
   function Manager() {
     value = useAppointments(true, { view: 'all', status: 'pending', size: 10 });
@@ -642,9 +666,10 @@ test('home uses one snapshot, clears it on account switch and retries', async ()
   const first = {
     store: { name: 'PawPal' },
     team: [{ gid: 3 }],
+    unreadCount: 22,
     appointments: [row(1)],
   };
-  const second = { ...first, appointments: [] };
+  const second = { ...first, unreadCount: 0, appointments: [] };
   (appointmentApi.home as jest.Mock)
     .mockResolvedValueOnce(first)
     .mockRejectedValueOnce(new Error('offline'))

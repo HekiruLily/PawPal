@@ -17,7 +17,7 @@ import { useReducedMotion } from '../hooks/useReducedMotion';
 import { colors, ui } from '../theme';
 const slides = [
   {
-    image: require('../../assets/images/golden.jpg'),
+    image: require('../../assets/images/haircut.jpg'),
     title: 'Chăm sóc thú cưng như người thân',
     text: 'Tắm, cắt tỉa và chăm sóc sức khỏe, do đội ngũ nhân viên giàu kinh nghiệm thực hiện.',
   },
@@ -95,7 +95,8 @@ export function OnboardingScreen({ navigation }: { navigation: any }) {
         <View style={[styles.photo, { height: photoHeight }]}>
           <Image
             source={slides[index].image}
-            style={StyleSheet.absoluteFill}
+            resizeMode="cover"
+            style={styles.image}
             accessibilityLabel={slides[index].title}
           />
         </View>
@@ -138,6 +139,7 @@ const styles = StyleSheet.create({
     paddingBottom: 6,
   },
   short: { justifyContent: 'flex-start' },
+  image: { width: '100%', height: '100%', borderRadius: 30 },
   photo: { width: '100%', borderRadius: 30, overflow: 'hidden' },
   title: { ...ui.title, marginTop: 13, marginBottom: 6, lineHeight: 31 },
   text: { ...ui.meta, fontSize: 14, lineHeight: 21 },

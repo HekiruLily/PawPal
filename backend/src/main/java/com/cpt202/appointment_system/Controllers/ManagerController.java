@@ -76,12 +76,14 @@ public class ManagerController {
         sessions.manager(session); catalog.deleteGroomer(gid); return Result.success();
     }
     @GetMapping("/api/appointments")
-    public Result<?> appointments(@RequestParam(required=false) String status, @RequestParam(required=false) String q,
+    public Result<?> appointments(@RequestParam(defaultValue="false") boolean includeTotal, @RequestParam(required=false) String status, @RequestParam(required=false) String q,
             @RequestParam(required=false) Integer page, @RequestParam(required=false) Integer size,
             @RequestParam(defaultValue="all") String view,
             @RequestParam(required=false) @DateTimeFormat(pattern="uuuu-MM-dd") LocalDate date,
             @RequestParam(required=false) Integer groomerId, javax.servlet.http.HttpSession session) {
-        return Result.success(booking.list(sessions.manager(session), true, status, q, page, size, view, date, groomerId), "OK");
+        var manager = sessions.manager(session);
+        if (includeTotal) return Result.success(booking.managerQueue(manager, status, q, page, size, view, date, groomerId), "OK");
+        return Result.success(booking.list(manager, true, status, q, page, size, view, date, groomerId), "OK");
     }
     @GetMapping("/api/appointments/capabilities")
     public Result<?> appointmentCapabilities(javax.servlet.http.HttpSession session) {

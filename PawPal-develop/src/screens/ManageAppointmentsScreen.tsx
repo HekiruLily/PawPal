@@ -55,6 +55,7 @@ export function ManageAppointmentsScreen({
     return () => clearTimeout(timer);
   }, [query]);
   const data = useAppointments(true, {
+    includeTotal: true,
     view: day === 'today' ? 'today' : 'all',
     status: Object.entries(statusLabels).find(
       ([, label]) => label === filter,
@@ -203,8 +204,10 @@ export function ManageAppointmentsScreen({
               />
             ) : null}
             <View style={ui.between}>
-              <Text style={ui.meta}>
-                Đã tải {data.data ? rows.length : '—'} lịch hẹn
+              <Text style={[ui.meta, ui.grow]}>
+                {data.total === undefined
+                  ? `Đã tải ${data.data ? rows.length : '—'} lịch hẹn`
+                  : `Đang hiển thị ${rows.length}/${data.total} lịch hẹn`}
               </Text>
               <View style={ui.row}>
                 <Text style={ui.meta}>Hôm nay</Text>

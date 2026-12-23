@@ -43,6 +43,7 @@ export function HomeScreen({ navigation }: CustomerScreenProps<'Home'>) {
   const { width } = useWindowDimensions();
   const { user } = useAuth();
   const profile = useProfile();
+  const home = useCustomerHome();
   const name = (profile.profile?.name || user?.name || 'bạn')
     .trim()
     .split(' ')
@@ -57,6 +58,7 @@ export function HomeScreen({ navigation }: CustomerScreenProps<'Home'>) {
             <IconButton
               name="bell"
               label="Thông báo lịch hẹn"
+              badge={home.data?.unreadCount}
               onPress={() => navigation.navigate(ROUTES.NOTIFICATIONS)}
             />
             <Pressable
@@ -108,7 +110,11 @@ export function HomeScreen({ navigation }: CustomerScreenProps<'Home'>) {
             accessibilityLabel="Bé cưng thư giãn trên chăn"
           />
         </View>
-        <HomeContent navigation={navigation} compact={width <= 360} />
+        <HomeContent
+          navigation={navigation}
+          compact={width <= 360}
+          home={home}
+        />
       </ScrollView>
     </SafeAreaView>
   );
@@ -245,8 +251,8 @@ const FeaturedServices = React.memo(function FeaturedServicesView({
 const HomeContent = React.memo(function HomeContentView({
   navigation,
   compact,
-}: HomeProps & { compact: boolean }) {
-  const home = useCustomerHome();
+  home,
+}: HomeProps & { compact: boolean; home: ReturnType<typeof useCustomerHome> }) {
   const now = useStoreClock();
   const [detail, setDetail] = React.useState<number | null>(null);
   const store = home.data?.store ?? null;

@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import com.cpt202.appointment_system.Models.Notification;
 
 public interface NotificationRepo extends JpaRepository<Notification, Long> {
+    long countByUserIdAndReadAtIsNull(Integer userId);
     List<Notification> findByUserIdOrderByCreatedAtDesc(Integer userId);
 
     @Query("select n from Notification n where n.userId = ?1 and (?2 is null or "

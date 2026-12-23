@@ -134,6 +134,20 @@ public interface AppointmentRepo extends JpaRepository<Appointment, Integer> {
     @Query("select g, (select count(a) from Appointment a where a.groomer = g and " + UPCOMING + ") from Groomer g order by g.gid")
     List<Object[]> staffWithUpcomingCounts(@Param("now") Timestamp now);
 
+    String MANAGER_WINDOW = " from Appointment a where (:status is null or (" + CURRENT_STATUS + ") = :status) "
+            + "and (:dayStart is null or (a.startTime >= :dayStart and a.startTime < :dayEnd)) "
+            + "and (:groomer is null or a.groomer.gid = :groomer) ";
+    // Apply the queue order before LIMIT, including legacy statuses and expired requests.
+    String MANAGER_ORDER = " order by case (" + CURRENT_STATUS + ") when 'pending' then 0 when 'confirmed' then 1 "
+            + "when 'completed' then 2 when 'rejected' then 3 when 'cancelled' then 4 else 5 end, "
+            + "case when (" + CURRENT_STATUS + ") in ('pending','confirmed') then a.startTime else null end asc, "
+            + "a.startTime desc, a.aid desc";
+    @Query(value = "select a" + MANAGER_WINDOW + MANAGER_ORDER, countQuery = "select count(a)" + MANAGER_WINDOW)
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"user", "pet", "groomer", "serviceType"})
+    org.springframework.data.domain.Page<Appointment> managerQueue(@Param("status") String status, @Param("now") Timestamp now,
+            @Param("dayStart") Timestamp dayStart, @Param("dayEnd") Timestamp dayEnd, @Param("groomer") Integer groomer,
+            org.springframework.data.domain.Pageable pageable);
+
     String SQL_STATUS = "case when lower(coalesce(a.status, 'pending')) = 'accepted' then 'confirmed' "
             + "when lower(a.status) = 'finished' then 'completed' "
             + "when lower(coalesce(a.status, 'pending')) = 'pending' and a.start_time <= :now then 'expired' "

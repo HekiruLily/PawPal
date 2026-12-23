@@ -121,6 +121,31 @@ class ManagerCustomerIntegrationTest {
                 .andExpect(jsonPath("$.data[0].uid").value(uid));
     }
 
+    @Test void managerQueueOrdersBeforePagingAndCountsFilteredResults() throws Exception {
+        Pet own = pet(customer, "Bơ", null, false);
+        ServiceType service = services.save(new ServiceType("Tắm", 60, 180000));
+        Groomer staff = groomer();
+        Instant now = Instant.now();
+        Appointment cancelled = visit(own, staff, service, now.plusSeconds(90000), "cancelled");
+        Appointment confirmed = visit(own, staff, service, now.plusSeconds(3600), "accepted");
+        Appointment later = visit(own, staff, service, now.plusSeconds(10000), "pending");
+        Appointment first = visit(own, staff, service, now.plusSeconds(7200), "pending");
+        Appointment expired = visit(own, staff, service, now.minusSeconds(5), "pending");
+        Appointment done = visit(own, staff, service, now.minusSeconds(6000), "finished");
+        Appointment rejected = visit(own, staff, service, now.minusSeconds(1000), "rejected");
+        String url = "/maintain/api/appointments";
+        var order = List.of(first, later, confirmed, done, rejected, cancelled, expired);
+        for (int i = 0; i < order.size(); i++) {
+            mvc.perform(get(url).param("includeTotal", "true").param("page", String.valueOf(i)).param("size", "1")
+                    .session(session(manager))).andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(7))
+                    .andExpect(jsonPath("$.data.items[0].aid").value(order.get(i).getAid()));
+        }
+        mvc.perform(get(url).param("includeTotal", "true").param("q", "tam").param("status", "pending")
+                .param("size", "1").param("page", "1").session(session(manager)))
+                .andExpect(jsonPath("$.data.total").value(2)).andExpect(jsonPath("$.data.items[0].aid").value(later.getAid()));
+        mvc.perform(get(url).param("includeTotal", "true").session(session(customer))).andExpect(status().isForbidden());
+    }
+
     @Test void historyPagesAndPetsStayInsideCustomerAndArchiveKeepsHistory() throws Exception {
         Pet own = pet(customer, "Bơ", null, false);
         pet(customer, "Đã xóa", null, true);

@@ -869,6 +869,20 @@ class BookingIntegrationTest {
             if ("7".equals(period)) booking.create(customer, form(pet, bath));
         }
     }
+    @Test void homeCountsUnreadAcrossPagesForTheSignedInCustomerOnly() throws Exception {
+        for (int i = 0; i < 22; i++) {
+            Notification n = new Notification();
+            n.setUserId(customer.getUid()); n.setCreatedAt(Instant.now()); n.setMessage("QA");
+            notifications.saveAndFlush(n);
+        }
+        String home = "/Appointment/api/home";
+        mvc.perform(get(home).session(session(customer))).andExpect(jsonPath("$.data.unreadCount").value(22));
+        mvc.perform(get(home).session(session(other))).andExpect(jsonPath("$.data.unreadCount").value(0));
+        String read = "/customer/api/notifications/" + notifications.findAll().get(0).getId() + "/read";
+        for (int i = 0; i < 2; i++) mvc.perform(post(read).session(session(customer))).andExpect(status().isOk());
+        mvc.perform(get(home).session(session(customer))).andExpect(jsonPath("$.data.unreadCount").value(21));
+    }
+
     @Test void homeRequiresCustomerAndLimitsDataToOwnerAndPublicStaff() throws Exception {
         String path = "/Appointment/api/home";
         mvc.perform(get(path)).andExpect(status().isUnauthorized());

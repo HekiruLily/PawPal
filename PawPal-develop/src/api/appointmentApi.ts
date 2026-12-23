@@ -11,6 +11,7 @@ export type AppointmentStatus =
   | 'rejected'
   | 'expired';
 export type AppointmentFilters = {
+  includeTotal?: boolean;
   view?: 'all' | 'upcoming' | 'history' | 'today' | 'agenda';
   status?: AppointmentStatus;
   q?: string;
@@ -94,6 +95,7 @@ export type InvoiceData = {
   items?: Appointment['items'];
 };
 export type CustomerHome = {
+  unreadCount?: number;
   store: Store;
   team: Groomer[];
   appointments: Appointment[];
@@ -108,7 +110,10 @@ export const appointmentApi = {
     input: Pick<Review, 'stars' | 'content' | 'imageUrl'>,
   ) =>
     backendRequest(`/api/appointments/${aid}/review`, jsonBody('POST', input)),
-  list: (manager = false, filters?: AppointmentFilters & { page?: number }) =>
+  list: <T extends AppointmentFilters & { page?: number } = {}>(
+    manager = false,
+    filters?: T,
+  ) =>
     backendRequest(
       (manager
         ? '/maintain/api/appointments'
@@ -123,7 +128,11 @@ export const appointmentApi = {
           : ''),
       {},
       manager,
-    ) as Promise<Appointment[]>,
+    ) as Promise<
+      'includeTotal' extends keyof T
+        ? Appointment[] | { items: Appointment[]; total: number }
+        : Appointment[]
+    >,
   managerCapabilities: () =>
     backendRequest(
       '/maintain/api/appointments/capabilities',

@@ -87,6 +87,7 @@ export function useAppointments(manager = false, filters?: AppointmentFilters) {
   const [state, setState] = useState({
     scope: '',
     items: null as Appointment[] | null,
+    total: undefined as number | undefined,
     loading: true,
     error: '',
     loadingMore: false,
@@ -112,18 +113,24 @@ export function useAppointments(manager = false, filters?: AppointmentFilters) {
       setState(previous => ({
         ...previous,
         scope: currentScope,
-        ...(previous.scope === currentScope ? {} : { items: null }),
+        ...(previous.scope === currentScope
+          ? {}
+          : { items: null, total: undefined }),
         loading: !more && !background,
         loadingMore: more,
         error: more ? previous.error : '',
         moreError: '',
       }));
       try {
-        const batch = await appointmentApi.list(
+        const response:
+          | Appointment[]
+          | { items: Appointment[]; total: number } = await appointmentApi.list(
           manager,
           options.current ? { ...options.current, page, size } : undefined,
         );
         if (!current()) return;
+        const batch = Array.isArray(response) ? response : response.items;
+        const total = Array.isArray(response) ? undefined : response.total;
         live.page = page;
         setState(previous => {
           const rows = more ? [...(previous.items || []), ...batch] : batch;
@@ -134,7 +141,11 @@ export function useAppointments(manager = false, filters?: AppointmentFilters) {
             error: '',
             loadingMore: false,
             moreError: '',
-            hasMore: !!options.current && batch.length === size,
+            total,
+            hasMore:
+              total === undefined
+                ? !!options.current && batch.length === size
+                : page * size + batch.length < total,
           };
         });
       } catch (reason) {
@@ -209,6 +220,10 @@ export function useAppointments(manager = false, filters?: AppointmentFilters) {
         ...previous,
         loading: false,
         loadingMore: false,
+        total:
+          removed && previous.total !== undefined
+            ? Math.max(0, previous.total - 1)
+            : previous.total,
         items:
           previous.items?.flatMap(row =>
             row.aid !== updated.aid || row.version > updated.version
@@ -219,7 +234,12 @@ export function useAppointments(manager = false, filters?: AppointmentFilters) {
           ) ?? null,
       }));
       // A removal shifts page boundaries. Refill without blocking the action.
-      if ((removed && state.hasMore) || refreshing) load(false, true);
+      if (
+        (removed && state.hasMore) ||
+        refreshing ||
+        (filters?.includeTotal && !removed)
+      )
+        load(false, true);
       return true;
     } catch (reason) {
       if (current()) {
@@ -240,6 +260,7 @@ export function useAppointments(manager = false, filters?: AppointmentFilters) {
     error: visible ? state.error : '',
     moreError: visible ? state.moreError : '',
     loadingMore: visible && state.loadingMore,
+    total: visible && state.items ? state.total : undefined,
     hasMore: visible && state.hasMore,
     reload: () => load(),
     loadMore: () => {
