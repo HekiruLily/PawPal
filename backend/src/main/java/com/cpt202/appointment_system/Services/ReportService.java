@@ -20,6 +20,13 @@ public class ReportService {
     public Map<String, Object> dashboardSummary(String period) {
         return report(period, null, null, true, true);
     }
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.SUPPORTS, readOnly = true)
+    public Map<String, Object> reportSummary(String period, LocalDate from, LocalDate to) {
+        long started = System.nanoTime();
+        var result = report(period, from, to, true, false);
+        org.slf4j.LoggerFactory.getLogger(ReportService.class).debug("Report reads ms={}", (System.nanoTime()-started)/1000000);
+        return result;
+    }
     public Map<String, Object> dashboard(String period, boolean summary) {
         Map<String, Object> result = report(period, null, null, summary);
         result.put("customerCount", users.countByType(0));
@@ -61,8 +68,8 @@ public class ReportService {
         Map<LocalDate, Map<String, Object>> daily = new TreeMap<>(); long revenue = 0, total = 0, collected = 0;
         Map<String,Object> out = new LinkedHashMap<>();
         Map<String, Long> services = new LinkedHashMap<>();
-        for (Object[] row : dashboard ? appointments.dashboardSummary(start, end, now) : appointments.reportDaily(start, end, now)) {
-            int kind = dashboard ? ((Number)row[5]).intValue() : 0;
+        for (Object[] row : dashboard ? appointments.dashboardSummary(start, end, now) : appointments.reportSummary(start, end, now)) {
+            int kind = ((Number)row[5]).intValue();
             if (kind == 2) {
                 out.put("customerCount", ((Number)row[2]).longValue());
                 out.put("petCount", ((Number)row[3]).longValue());
@@ -80,9 +87,6 @@ public class ReportService {
             Map<String,Object> day = daily.computeIfAbsent(date, d -> new LinkedHashMap<>(Map.of("date", d, "appointments", 0L, "revenue", 0L)));
             if (counted) day.put("appointments", (Long)day.get("appointments") + count);
             if ("completed".equals(status)) { collected += ((Number)row[4]).longValue(); revenue += amount; day.put("revenue", (Long)day.get("revenue") + amount); }
-        }
-        if (!dashboard) {
-            for (Object[] row : appointments.reportServiceCounts(start, end, now)) services.put((String)row[0], ((Number)row[1]).longValue());
         }
         out.put("totalAppointments", total); out.put("revenue", revenue); out.put("collected", collected);
         out.put("statusCounts", counts); out.put("serviceCounts", services); out.put("daily", daily.values());

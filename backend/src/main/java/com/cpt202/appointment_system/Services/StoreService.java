@@ -20,6 +20,31 @@ public class StoreService {
         this.appointments = appointments;
     }
 
+    // Prepare Hibernate's store graph and Jackson serializers before the first mobile read.
+    // Do not keep a copy of the settings or delay startup on a remote query.
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    public void prepareHome() {
+        if (!preload) return;
+        homeReads.execute(() -> {
+            try {
+                json.writeValueAsBytes(Result.success(get(), "OK"));
+                // Compile native projections using empty ranges. No user data is cached.
+                Timestamp now = Timestamp.from(Instant.now());
+                appointments.reportSummary(now, now, now);
+                appointments.nextForCustomer(-1, now);
+            } catch (RuntimeException | com.fasterxml.jackson.core.JsonProcessingException unavailable) {
+                org.slf4j.LoggerFactory.getLogger(StoreService.class)
+                        .warn("Store preview unavailable at startup. Requests will retry normally.");
+            }
+        });
+    }
+
+    @org.springframework.beans.factory.annotation.Value("${pawpal.store.preload:false}") private boolean preload;
+    @org.springframework.beans.factory.annotation.Autowired private com.fasterxml.jackson.databind.ObjectMapper json;
+    @org.springframework.beans.factory.annotation.Autowired
+    @org.springframework.beans.factory.annotation.Qualifier("applicationTaskExecutor")
+    private java.util.concurrent.Executor homeReads;
+
     // settings fetches both maps in one statement. Join any caller transaction.
     public Store get() {
         Store s = stores.settings();

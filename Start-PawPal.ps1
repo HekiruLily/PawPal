@@ -97,7 +97,11 @@ if (!$jar) { throw 'Backend JAR was not created.' }
 Copy-Item $jar.FullName (Join-Path $runtime 'backend.jar') -Force
 $records = @()
 try {
-    $server = Start-Process java -WorkingDirectory $backend -ArgumentList @('-Xmx512m', '-jar', '../.pawpal-runtime/backend.jar', "--spring.profiles.active=$Database", '--server.address=127.0.0.1') -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $runtime 'backend.log') -RedirectStandardError (Join-Path $runtime 'backend-error.log')
+    # Keep the local online profile light while Metro and the emulator are running.
+    $javaArgs = @('-Xmx512m')
+    if ($Database -eq 'online') { $javaArgs = @('-Xmx360m', '-XX:TieredStopAtLevel=1') }
+    $javaArgs += @('-jar', '../.pawpal-runtime/backend.jar', "--spring.profiles.active=$Database", '--server.address=127.0.0.1')
+    $server = Start-Process java -WorkingDirectory $backend -ArgumentList $javaArgs -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $runtime 'backend.log') -RedirectStandardError (Join-Path $runtime 'backend-error.log')
     $records += @{ pid = $server.Id; started = $server.StartTime.ToUniversalTime().ToString('o') }
     $metro = Start-Process node -WorkingDirectory $frontend -ArgumentList @('node_modules/react-native/cli.js', 'start', '--host', '127.0.0.1', '--max-workers', '1') -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $runtime 'metro.log') -RedirectStandardError (Join-Path $runtime 'metro-error.log')
     $records += @{ pid = $metro.Id; started = $metro.StartTime.ToUniversalTime().ToString('o') }

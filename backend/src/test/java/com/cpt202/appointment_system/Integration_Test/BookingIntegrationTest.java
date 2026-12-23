@@ -585,6 +585,15 @@ class BookingIntegrationTest {
         assertFalse(today.containsKey("appointments")); assertTrue(all.containsKey("appointments"));
         Map<String,Object> tomorrow = reports.report("all", day.plusDays(1), day.plusDays(1), true);
         assertEquals(0L, tomorrow.get("totalAppointments"));
+        Map<String,Object> brief = reports.reportSummary("all", day, day);
+        assertEquals(230000L, brief.get("revenue"));
+        assertEquals(today.get("statusCounts"), brief.get("statusCounts"));
+        assertEquals(today.get("serviceCounts"), brief.get("serviceCounts"));
+        assertFalse(((Map<?,?>)brief.get("serviceCounts")).isEmpty());
+        assertFalse(brief.containsKey("customerCount") || brief.containsKey("appointments"));
+        Map<String,Object> empty = reports.reportSummary("all", day.plusDays(1), day.plusDays(1));
+        assertTrue(((java.util.Collection<?>)empty.get("daily")).isEmpty());
+        assertTrue(((Map<?,?>)empty.get("serviceCounts")).isEmpty());
     }
     @Test void dashboardMatchesReportAndGlobalTotalsEvenForEmptyPeriod() {
         for (String period : List.of("7", "all")) {
@@ -594,6 +603,21 @@ class BookingIntegrationTest {
             assertEquals(expected, actual);
             if ("7".equals(period)) booking.create(customer, form(pet, bath));
         }
+    }
+    @Test void homeRequiresCustomerAndLimitsDataToOwnerAndPublicStaff() throws Exception {
+        String path = "/Appointment/api/home";
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).session(session(manager))).andExpect(status().isForbidden());
+        booking.create(customer, form(pet, bath));
+        mvc.perform(get(path).session(session(customer))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.store.name").value("PawPal"))
+                .andExpect(jsonPath("$.data.store.hours").isMap())
+                .andExpect(jsonPath("$.data.team[0].phoneNumber").value(""))
+                .andExpect(jsonPath("$.data.team[0].address").value(""))
+                .andExpect(jsonPath("$.data.team[0].upcomingAppointmentCount").doesNotExist())
+                .andExpect(jsonPath("$.data.appointments.length()").value(1));
+        mvc.perform(get(path).session(session(other))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.appointments").isEmpty());
     }
     @Test void homeReturnsOnlyOwnersNextActiveVisit() {
         booking.create(customer, form(pet, bath));

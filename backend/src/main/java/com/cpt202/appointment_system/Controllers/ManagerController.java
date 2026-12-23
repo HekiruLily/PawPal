@@ -83,8 +83,9 @@ public class ManagerController {
             @RequestParam(defaultValue="false") boolean summary,
             @RequestParam(required=false) @org.springframework.format.annotation.DateTimeFormat(iso=org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate from,
             @RequestParam(required=false) @org.springframework.format.annotation.DateTimeFormat(iso=org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate to,
-            javax.servlet.http.HttpSession session) {
-        sessions.manager(session); return Result.success(reports.report(period, from, to, summary), "OK");
+            javax.servlet.http.HttpServletRequest request) {
+        sessions.manager(request.getSession(false));
+        return Result.success(summary ? reports.reportSummary(period, from, to) : reports.report(period, from, to), "OK");
     }
     @GetMapping(value="/api/reports.csv", produces="text/csv;charset=UTF-8")
     public org.springframework.http.ResponseEntity<String> csv(@RequestParam(defaultValue="7") String period,

@@ -7,7 +7,7 @@ import { AppointmentDetails } from '../components/AppointmentDetails';
 import { StatusPill } from '../components/StatusPill';
 import type { ReportPeriod } from '../api/managerApi';
 import { useManagerStats } from '../hooks/useManagerStats';
-import { useAppointments } from '../hooks/useAppointments';
+import { useAppointmentPreview } from '../hooks/useAppointments';
 import {
   storeDate,
   timeLabel,
@@ -41,7 +41,7 @@ export function ManagerDashboardScreen({
       request: Date.now(),
     });
   const data = useManagerStats(period);
-  const appointments = useAppointments(true, { view: 'agenda', size: 10 });
+  const appointments = useAppointmentPreview(true);
   const report = data.data;
   const today = appointments.items
     .filter(

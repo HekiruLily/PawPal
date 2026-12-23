@@ -1,6 +1,10 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { useAppointments } from '../src/hooks/useAppointments';
+import {
+  useCustomerHome,
+  useAppointmentPreview,
+  useAppointments,
+} from '../src/hooks/useAppointments';
 import { appointmentApi, Appointment } from '../src/api/appointmentApi';
 jest.mock('@react-navigation/native', () => ({
   useFocusEffect: (callback: () => void) =>
@@ -11,7 +15,12 @@ jest.mock('../src/context/AuthContext', () => ({
   useAuth: () => ({ user: { uid: mockUid } }),
 }));
 jest.mock('../src/api/appointmentApi', () => ({
-  appointmentApi: { list: jest.fn(), status: jest.fn(), cancel: jest.fn() },
+  appointmentApi: {
+    home: jest.fn(),
+    list: jest.fn(),
+    status: jest.fn(),
+    cancel: jest.fn(),
+  },
 }));
 const row = (aid: number) => ({ aid } as Appointment);
 let value: ReturnType<typeof useAppointments>;
@@ -189,5 +198,67 @@ test('manager confirmation removes a pending row without reloading a complete pa
   });
   expect(value.items).toEqual([row(2)]);
   expect(appointmentApi.list).toHaveBeenCalledTimes(1);
+  await act(() => tree!.unmount());
+});
+
+test('home and manager previews request only their own first page', async () => {
+  let preview: ReturnType<typeof useAppointmentPreview>;
+  function Preview({ manager = false }) {
+    preview = useAppointmentPreview(manager);
+    return null;
+  }
+  (appointmentApi.list as jest.Mock)
+    .mockResolvedValueOnce([row(1)])
+    .mockResolvedValueOnce([row(2)]);
+  let tree: Renderer.ReactTestRenderer;
+  await act(async () => {
+    tree = Renderer.create(<Preview />);
+  });
+  expect(appointmentApi.list).toHaveBeenCalledWith(false, {
+    view: 'upcoming',
+    page: 0,
+    size: 1,
+  });
+  expect(preview!.items[0].aid).toBe(1);
+  await act(async () => tree!.update(<Preview manager />));
+  expect(appointmentApi.list).toHaveBeenCalledWith(true, {
+    view: 'agenda',
+    page: 0,
+    size: 10,
+  });
+  expect(preview!.items[0].aid).toBe(2);
+  await act(() => tree!.unmount());
+});
+
+test('home uses one snapshot, clears it on account switch and retries', async () => {
+  let home: ReturnType<typeof useCustomerHome>;
+  function Home() {
+    home = useCustomerHome();
+    return null;
+  }
+  const first = {
+    store: { name: 'PawPal' },
+    team: [{ gid: 3 }],
+    appointments: [row(1)],
+  };
+  const second = { ...first, appointments: [] };
+  (appointmentApi.home as jest.Mock)
+    .mockResolvedValueOnce(first)
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(second);
+  let tree: Renderer.ReactTestRenderer;
+  await act(async () => {
+    tree = Renderer.create(<Home />);
+  });
+  expect(home!.data).toEqual(first);
+  expect(appointmentApi.home).toHaveBeenCalledTimes(1);
+  expect(appointmentApi.list).not.toHaveBeenCalled();
+  mockUid = 'bob';
+  await act(async () => tree!.update(<Home />));
+  expect(home!.data).toBeNull();
+  expect(home!.error).toBeTruthy();
+  await act(() => home!.reload());
+  expect(home!.data).toEqual(second);
+  expect(home!.error).toBe('');
   await act(() => tree!.unmount());
 });

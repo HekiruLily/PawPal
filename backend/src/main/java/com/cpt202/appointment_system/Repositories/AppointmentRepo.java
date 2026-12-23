@@ -123,22 +123,21 @@ public interface AppointmentRepo extends JpaRepository<Appointment, Integer> {
             org.springframework.data.domain.Pageable pageable);
     String DAILY = "select cast(a.start_time as date), " + SQL_STATUS + ", count(*), sum(coalesce(bill.amount,floor(a.totalprice),0)), sum(coalesce(bill.amount,0)) "
             + "from appointment a left join invoices bill on bill.aid=a.aid where " + SQL_PERIOD + "group by cast(a.start_time as date), " + SQL_STATUS;
-    @Query(value = DAILY + " order by cast(a.start_time as date)", nativeQuery = true)
-    List<Object[]> reportDaily(@Param("fromTime") Timestamp from, @Param("toTime") Timestamp to, @Param("now") Timestamp now);
     String SERVICE_NAME = "case when i.aid is null then s.service_name else i.service_name end";
     String SERVICE_ROWS = "from appointment a left join appointment_item i on i.aid=a.aid join service_type s on s.sid=a.sid where "
             + SQL_PERIOD + " and (" + SQL_STATUS + ") not in ('cancelled','rejected','expired') "
             + "group by " + SERVICE_NAME;
-    // One consistent snapshot, including global counts even if the period is empty.
-    @Query(value = "select d.*, 0 from (" + DAILY + ") d"
-            + " union all select null, " + SERVICE_NAME + ", count(*), 0, 0, 1 " + SERVICE_ROWS
+    // One statement per summary. The final column distinguishes daily and service rows.
+    String REPORT_SUMMARY = "select d.*, 0 from (" + DAILY + ") d"
+            + " union all select null, " + SERVICE_NAME + ", count(*), 0, 0, 1 " + SERVICE_ROWS;
+    @Query(value = REPORT_SUMMARY
             + " union all select null, null, (select count(*) from user where type=0), "
             + "(select count(*) from pet where deleted=false or deleted is null), "
             + "(select count(*) from appointment a where " + SQL_STATUS + "='pending'), 2", nativeQuery = true)
     List<Object[]> dashboardSummary(@Param("fromTime") Timestamp from, @Param("toTime") Timestamp to, @Param("now") Timestamp now);
 
-    @Query(value = "select " + SERVICE_NAME + ", count(*) " + SERVICE_ROWS, nativeQuery = true)
-    List<Object[]> reportServiceCounts(@Param("fromTime") Timestamp from, @Param("toTime") Timestamp to, @Param("now") Timestamp now);
+    @Query(value = REPORT_SUMMARY, nativeQuery = true)
+    List<Object[]> reportSummary(@Param("fromTime") Timestamp from, @Param("toTime") Timestamp to, @Param("now") Timestamp now);
 
     @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from Appointment a where a.startTime < ?2 and a.finishTime > ?1 order by a.aid")

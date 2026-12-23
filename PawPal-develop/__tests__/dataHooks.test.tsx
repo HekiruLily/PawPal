@@ -243,3 +243,33 @@ test('two CSV taps before a render create one export request', async () => {
   await act(() => tree!.unmount());
   expect(calls).toBe(1);
 });
+
+test('period previews reuse only the same account and expire on return', async () => {
+  jest.useFakeTimers();
+  let tree: Renderer.ReactTestRenderer;
+  try {
+    await act(async () => {
+      tree = Renderer.create(<Reports />);
+    });
+    (managerApi.getReportSummary as jest.Mock).mockResolvedValue(summary(300));
+    await act(async () => tree!.update(<Reports period="30" />));
+    expect(reports.data?.revenue).toBe(300);
+    await act(async () => tree!.update(<Reports />));
+    expect(reports.data?.revenue).toBe(100);
+    expect(managerApi.getReportSummary).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      jest.advanceTimersByTime(15000);
+    });
+    expect(reports.data?.revenue).toBe(300);
+    expect(managerApi.getReportSummary).toHaveBeenCalledTimes(3);
+    mockUid = 'bob';
+    await act(async () => tree!.update(<Reports period="30" />));
+    mockUid = 'alice';
+    await act(async () => tree!.update(<Reports />));
+    expect(managerApi.getReportSummary).toHaveBeenCalledTimes(5);
+    expect(managerApi.getReportCsv).not.toHaveBeenCalled();
+  } finally {
+    await act(() => tree!.unmount());
+    jest.useRealTimers();
+  }
+});
