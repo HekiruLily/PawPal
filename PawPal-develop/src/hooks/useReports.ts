@@ -3,7 +3,7 @@ import { Share } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { managerApi, reportFilterQuery } from '../api/managerApi';
 import type { ReportFilter } from '../api/managerApi';
-import { useApiData } from './useApiData';
+import { PREVIEW_FRESH_MS, useApiData } from './useApiData';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { errorMessage } from '../utils/errors';
@@ -14,6 +14,9 @@ export function useReports(filter: ReportFilter = '7') {
   const result = useApiData(
     () => managerApi.getReportSummary(filter),
     filterKey,
+    null,
+    // Only the preset periods are reused. Custom date ranges are always fetched again.
+    typeof filter === 'string' ? PREVIEW_FRESH_MS : 0,
   );
   const { user } = useAuth();
   const csvScope = `${user?.uid}:${user?.role}:${filterKey}`;

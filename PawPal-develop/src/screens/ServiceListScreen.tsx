@@ -1,11 +1,5 @@
 import React, { useState } from 'react';
-import {
-  ActivityIndicator,
-  FlatList,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../hooks/useAuth';
 import { useServices, ServiceItem } from '../hooks/useServices';
@@ -16,18 +10,27 @@ import { ServiceCard } from '../components/ServiceCard';
 import { BottomSheetModal } from '../components/BottomSheetModal';
 import { EmptyState } from '../components/EmptyState';
 import { ActionButton } from '../components/ActionButton';
-import { colors, ui } from '../theme';
+import { ListSkeleton } from '../components/DataState';
+import { ui } from '../theme';
 import { ROUTES } from '../navigation/routes';
 
 export function ServiceListScreen({ navigation }: { navigation: any }) {
   const data = useServices();
   const { error: authError } = useAuth();
   const [selected, setSelected] = useState<ServiceItem | null>(null);
+  const book = React.useCallback(
+    (item: ServiceItem) =>
+      navigation.navigate(ROUTES.BOOKING, { serviceId: item.id }),
+    [navigation],
+  );
   const current = data.allItems.find(item => item.id === selected?.id);
   return (
     <SafeAreaView edges={['top']} style={ui.screen}>
       <TopBar title="Dịch vụ" />
       <FlatList
+        initialNumToRender={4}
+        maxToRenderPerBatch={3}
+        windowSize={5}
         data={data.items}
         keyExtractor={item => item.id}
         contentContainerStyle={styles.content}
@@ -65,7 +68,7 @@ export function ServiceListScreen({ navigation }: { navigation: any }) {
         }
         ListEmptyComponent={
           data.loading ? (
-            <ActivityIndicator color={colors.button} style={ui.loader} />
+            <ListSkeleton />
           ) : !data.error ? (
             <EmptyState
               title="Không tìm thấy dịch vụ"
@@ -78,10 +81,8 @@ export function ServiceListScreen({ navigation }: { navigation: any }) {
             <ServiceCard
               item={item}
               actionTitle="Đặt lịch"
-              onDetail={() => setSelected(item)}
-              onPress={() =>
-                navigation.navigate(ROUTES.BOOKING, { serviceId: item.id })
-              }
+              onDetail={setSelected}
+              onPress={book}
             />
           </View>
         )}

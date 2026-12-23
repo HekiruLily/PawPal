@@ -1,12 +1,5 @@
 import React, { useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Alert, FlatList, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useServices, ServiceItem, ServiceDraft } from '../hooks/useServices';
 import { useImageUpload } from '../hooks/useImageUpload';
@@ -17,7 +10,8 @@ import { ServiceForm } from '../components/ServiceForm';
 import { BottomSheetModal } from '../components/BottomSheetModal';
 import { EmptyState } from '../components/EmptyState';
 import { ActionButton } from '../components/ActionButton';
-import { colors, ui } from '../theme';
+import { ListSkeleton } from '../components/DataState';
+import { ui } from '../theme';
 
 export function ManageServicesScreen() {
   const data = useServices(true);
@@ -93,6 +87,8 @@ export function ManageServicesScreen() {
         }
       />
       <FlatList
+        initialNumToRender={4}
+        maxToRenderPerBatch={3}
         data={data.allItems}
         keyExtractor={item => item.id}
         contentContainerStyle={styles.content}
@@ -116,7 +112,7 @@ export function ManageServicesScreen() {
         }
         ListEmptyComponent={
           data.loading ? (
-            <ActivityIndicator color={colors.button} style={ui.loader} />
+            <ListSkeleton />
           ) : !data.error ? (
             <EmptyState message="Chưa có dịch vụ. Chọn Thêm để tạo dịch vụ đầu tiên." />
           ) : null

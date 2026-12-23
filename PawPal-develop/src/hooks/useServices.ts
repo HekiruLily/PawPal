@@ -37,12 +37,14 @@ export function useServices(manager = false) {
         },
         reason => {
           if (active) {
+            setItems([]);
             setError(errorMessage(reason));
             setLoading(false);
           }
         },
       );
     } catch (reason) {
+      setItems([]);
       setError(errorMessage(reason));
       setLoading(false);
     }
@@ -71,19 +73,19 @@ export function useServices(manager = false) {
     () => ['Tất cả', ...new Set(available.map(item => item.category))],
     [available],
   );
-  const filtered = useMemo(
-    () =>
-      available.filter(
-        item =>
-          (category === 'Tất cả' ||
-            !categories.includes(category) ||
-            item.category === category) &&
+  const filtered = useMemo(() => {
+    const term = searchText(query);
+    const all = category === 'Tất cả' || !categories.includes(category);
+    if (!term && all) return available;
+    return available.filter(
+      item =>
+        (all || item.category === category) &&
+        (!term ||
           searchText(
             `${item.name} ${item.category} ${item.description}`,
-          ).includes(searchText(query)),
-      ),
-    [available, category, categories, query],
-  );
+          ).includes(term)),
+    );
+  }, [available, category, categories, query]);
   const mutate = useCallback(async (operation: () => Promise<unknown>) => {
     if (mutating.current) {
       return false;
@@ -106,6 +108,7 @@ export function useServices(manager = false) {
       }
     }
   }, []);
+  const clearActionError = useCallback(() => setActionError(''), []);
   return {
     items: filtered,
     allItems: available,
@@ -119,7 +122,7 @@ export function useServices(manager = false) {
     error,
     actionError,
     retry: () => setAttempt(value => value + 1),
-    clearActionError: () => setActionError(''),
+    clearActionError,
     save: (draft: api.ServiceDraft, existing?: api.ServiceItem) =>
       mutate(() => api.saveService(draft, existing)),
     toggle: (item: api.ServiceItem, active: boolean) =>

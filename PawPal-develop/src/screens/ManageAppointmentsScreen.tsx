@@ -1,3 +1,4 @@
+import { formatCurrency } from '../utils/currency';
 import type { ManagerScreenProps } from '../navigation/types';
 import React, { useEffect, useState } from 'react';
 import { Alert, FlatList, Switch, Text, View } from 'react-native';
@@ -96,6 +97,32 @@ export function ManageAppointmentsScreen({
         `Nhân viên #${groomerId}`;
   const rows = data.items;
   function change(item: Appointment, status: AppointmentStatus) {
+    if (status === 'completed') {
+      Alert.alert(
+        'Xác nhận đã thu ' + formatCurrency(item.totalPrice),
+        'Lịch ' +
+          (item.reference || 'PP-' + item.aid) +
+          ' · ' +
+          item.petName +
+          '\nChỉ hoàn thành sau khi đã nhận đủ tiền.',
+        [
+          { text: 'Quay lại', style: 'cancel' },
+          {
+            text: 'Tiền mặt',
+            onPress: () => {
+              data.status(item, status, undefined, 'cash');
+            },
+          },
+          {
+            text: 'Chuyển khoản',
+            onPress: () => {
+              data.status(item, status, undefined, 'transfer');
+            },
+          },
+        ],
+      );
+      return;
+    }
     Alert.alert(
       `${statusLabels[status]}?`,
       `Lịch ${item.reference || `PP-${item.aid}`} · ${item.petName}`,
@@ -104,7 +131,7 @@ export function ManageAppointmentsScreen({
         {
           text: 'Xác nhận',
           onPress: () => {
-            data.status(item, status, item.groomerId);
+            data.status(item, status);
           },
         },
       ],
@@ -229,14 +256,14 @@ export function ManageAppointmentsScreen({
                       <ActionButton
                         size="small"
                         title="Xác nhận"
-                        disabled={data.busy}
+                        disabled={data.isBusy(item.aid)}
                         onPress={() => change(item, 'confirmed')}
                       />
                       <ActionButton
                         size="small"
                         title="Từ chối"
                         variant="text"
-                        disabled={data.busy}
+                        disabled={data.isBusy(item.aid)}
                         onPress={() => change(item, 'rejected')}
                       />
                     </>
@@ -247,14 +274,14 @@ export function ManageAppointmentsScreen({
                         size="small"
                         title="Hủy lịch"
                         variant="text"
-                        disabled={data.busy}
+                        disabled={data.isBusy(item.aid)}
                         onPress={() => change(item, 'cancelled')}
                       />
                       {finished ? (
                         <ActionButton
                           size="small"
                           title="Hoàn thành"
-                          disabled={data.busy}
+                          disabled={data.isBusy(item.aid)}
                           onPress={() => change(item, 'completed')}
                         />
                       ) : null}
@@ -270,7 +297,7 @@ export function ManageAppointmentsScreen({
                     }`}
                     variant="secondary"
                     size="small"
-                    disabled={data.busy}
+                    disabled={data.isBusy(item.aid)}
                     onPress={() => {
                       setGid(String(item.groomerId || ''));
                       setAssigning(item);
@@ -282,7 +309,7 @@ export function ManageAppointmentsScreen({
                       title="Dời lịch"
                       variant="secondary"
                       size="small"
-                      disabled={data.busy}
+                      disabled={data.isBusy(item.aid)}
                       onPress={() => setRescheduling(item)}
                     />
                   ) : null}
@@ -351,7 +378,7 @@ export function ManageAppointmentsScreen({
       <BottomSheetModal
         title="Phân công nhân viên"
         visible={!!assigning}
-        busy={data.busy}
+        busy={data.isBusy(assigning?.aid)}
         onClose={() => setAssigning(null)}
       >
         <DataState
@@ -385,7 +412,7 @@ export function ManageAppointmentsScreen({
         ) : null}
         <ActionButton
           title="Lưu phân công"
-          loading={data.busy}
+          loading={data.isBusy(assigning?.aid)}
           disabled={!gid}
           onPress={async () => {
             if (assigning && (await data.assign(assigning, Number(gid))))
@@ -395,7 +422,7 @@ export function ManageAppointmentsScreen({
         <ActionButton
           title="Đóng"
           variant="text"
-          disabled={data.busy}
+          disabled={data.isBusy(assigning?.aid)}
           onPress={() => setAssigning(null)}
         />
       </BottomSheetModal>

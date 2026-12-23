@@ -4,6 +4,7 @@ import type {
 } from '@react-navigation/native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { Store } from '../api/storeApi';
 import type { Appointment } from '../api/appointmentApi';
 
 export type BookingParams = {
@@ -29,6 +30,12 @@ export type ManagerTabParamList = {
   Account: undefined;
 };
 export type RootStackParamList = {
+  ManageStore: undefined;
+  WorkingHours: { store: Store } | undefined;
+  StoreClosure: { store: Store } | undefined;
+  StoreDetail: { fromBooking?: boolean; store?: Store | null } | undefined;
+  Invoice: { appointment: Appointment };
+  ServiceReview: { appointment: Appointment };
   Login: undefined;
   Register: undefined;
   ResetPassword: undefined;

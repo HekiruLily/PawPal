@@ -1,3 +1,5 @@
+import { useStoreClock } from '../hooks/useStore';
+import { storeStatus } from '../utils/store';
 import type { CustomerScreenProps } from '../navigation/types';
 import React from 'react';
 import {
@@ -15,10 +17,10 @@ import FontAwesome from 'react-native-vector-icons/FontAwesome';
 import { useAuth } from '../context/AuthContext';
 import { useServices } from '../hooks/useServices';
 import { useProfile } from '../hooks/useProfile';
-import { useAppointments } from '../hooks/useAppointments';
+import { useCustomerHome } from '../hooks/useAppointments';
 import { GroomerAvatar } from '../components/GroomerAvatar';
-import { useGroomers } from '../hooks/useGroomers';
 import {
+  storeDate,
   effectiveStatus,
   dateLabel,
   timeLabel,
@@ -39,30 +41,12 @@ import { fonts } from '../theme/typography';
 
 export function HomeScreen({ navigation }: CustomerScreenProps<'Home'>) {
   const { width } = useWindowDimensions();
-  const compact = width <= 360;
-  const [detail, setDetail] = React.useState<number | null>(null);
   const { user } = useAuth();
   const profile = useProfile();
-  const services = useServices();
-  const appointments = useAppointments(false, { view: 'upcoming', size: 1 });
-  const team = useGroomers(false);
   const name = (profile.profile?.name || user?.name || 'bạn')
     .trim()
     .split(' ')
     .pop();
-  const next = appointments.items
-    .filter(
-      item =>
-        ['pending', 'confirmed'].includes(effectiveStatus(item)) &&
-        Date.parse(item.startTime) > Date.now(),
-    )
-    .sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime))[0];
-  const favorites = ['Tắm', 'Cắt tỉa', 'Spa', 'Trọn gói']
-    .map(category => services.allItems.find(item => item.category === category))
-    .filter((item): item is NonNullable<typeof item> => !!item);
-  const offer = services.allItems.find(item => servicePrice(item).discount > 0);
-  const book = (serviceId?: string, groomerId?: number) =>
-    navigation.navigate(ROUTES.BOOKING, { serviceId, groomerId });
   return (
     <SafeAreaView edges={['top']} style={ui.screen}>
       <TopBar
@@ -115,7 +99,7 @@ export function HomeScreen({ navigation }: CustomerScreenProps<'Home'>) {
               title="Đặt lịch"
               icon="calendar"
               size="small"
-              onPress={() => book()}
+              onPress={() => navigation.navigate(ROUTES.BOOKING)}
             />
           </View>
           <Image
@@ -124,243 +108,312 @@ export function HomeScreen({ navigation }: CustomerScreenProps<'Home'>) {
             accessibilityLabel="Bé cưng thư giãn trên chăn"
           />
         </View>
-        <View style={styles.shortcuts}>
-          {(
-            [
-              ['plus', 'Đặt lịch', ROUTES.BOOKING],
-              ['scissors', 'Dịch vụ', ROUTES.SERVICES],
-              ['heart', 'Thú cưng', ROUTES.PETS],
-              ['clock', 'Lịch sử', ROUTES.APPOINTMENTS],
-            ] as const
-          ).map(([icon, title, target], i) => (
-            <Pressable
-              key={target}
-              accessibilityRole="button"
-              accessibilityLabel={title}
-              style={styles.shortcut}
-              onPress={() =>
-                target === ROUTES.APPOINTMENTS
-                  ? navigation.navigate(target, {
-                      history: true,
-                      request: Date.now(),
-                    })
-                  : navigation.navigate(target)
-              }
-            >
-              <View style={[styles.shortIcon, i === 0 && styles.firstIcon]}>
-                {icon === 'heart' ? (
-                  <FontAwesome name="paw" size={17} color={colors.tealDark} />
-                ) : (
-                  <Feather name={icon} size={17} color={colors.tealDark} />
-                )}
-              </View>
-              <Text style={styles.shortLabel}>{title}</Text>
-            </Pressable>
-          ))}
-        </View>
-        <View style={ui.between}>
-          <Text style={ui.heading}>Lịch sắp tới</Text>
-          <ActionButton
-            size="small"
-            variant="text"
-            title="Xem lịch ›"
-            onPress={() =>
-              navigation.navigate(ROUTES.APPOINTMENTS, {
-                history: false,
-                request: Date.now(),
-              })
-            }
-          />
-        </View>
-        <DataState
-          loading={appointments.loading}
-          error={appointments.error}
-          onRetry={appointments.reload}
-        />
-        {next ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Xem lịch sắp tới"
-            onPress={() => setDetail(next.aid)}
-            style={styles.next}
-          >
-            <View style={styles.dayTile}>
-              <Text style={styles.month}>
-                {
-                  ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][
-                    new Date(
-                      next.startTime.slice(0, 10) + 'T00:00:00Z',
-                    ).getUTCDay()
-                  ]
-                }{' '}
-                · T{Number(dateLabel(next.startTime).slice(3, 5))}
-              </Text>
-              <Text style={styles.day}>
-                {dateLabel(next.startTime).slice(0, 2)}
-              </Text>
-            </View>
-            <View style={ui.grow}>
-              <Text style={ui.heading}>
-                {next.petName} · {timeLabel(next.startTime)}
-              </Text>
-              <Text style={styles.serviceMeta}>
-                {appointmentServices(next)}
-              </Text>
-              <StatusPill status={effectiveStatus(next)} />
-            </View>
-            <Feather name="chevron-right" size={20} color={colors.ink} />
-          </Pressable>
-        ) : !appointments.loading && !appointments.error ? (
-          <View style={styles.next}>
-            <View style={styles.dayTile}>
-              <Feather name="calendar" size={20} color={colors.tealDark} />
-            </View>
-            <View style={ui.grow}>
-              <Text style={styles.smallTitle}>Chưa có lịch sắp tới</Text>
-              <Text style={styles.serviceMeta}>Lịch mới sẽ hiện tại đây.</Text>
-            </View>
+        <HomeContent navigation={navigation} compact={width <= 360} />
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+type HomeProps = Pick<CustomerScreenProps<'Home'>, 'navigation'>;
+
+const Shortcuts = React.memo(function ShortcutsView({ navigation }: HomeProps) {
+  return (
+    <View style={styles.shortcuts}>
+      {(
+        [
+          ['plus', 'Đặt lịch', ROUTES.BOOKING],
+          ['scissors', 'Dịch vụ', ROUTES.SERVICES],
+          ['heart', 'Thú cưng', ROUTES.PETS],
+          ['clock', 'Lịch sử', ROUTES.APPOINTMENTS],
+        ] as const
+      ).map(([icon, title, target], i) => (
+        <Pressable
+          key={target}
+          accessibilityRole="button"
+          accessibilityLabel={title}
+          style={styles.shortcut}
+          onPress={() =>
+            target === ROUTES.APPOINTMENTS
+              ? navigation.navigate(target, {
+                  history: true,
+                  request: Date.now(),
+                })
+              : navigation.navigate(target)
+          }
+        >
+          <View style={[styles.shortIcon, i === 0 && styles.firstIcon]}>
+            {icon === 'heart' ? (
+              <FontAwesome name="paw" size={17} color={colors.tealDark} />
+            ) : (
+              <Feather name={icon} size={17} color={colors.tealDark} />
+            )}
           </View>
-        ) : null}
-        {offer ? (
-          <View style={styles.offer}>
-            <View style={ui.grow}>
-              <Text style={styles.offerTag}>
-                Ưu đãi · Đến{' '}
-                {offer.promotionEnd?.split('-').reverse().slice(0, 2).join('/')}
-              </Text>
-              <Text style={ui.heading}>
-                Giảm {offer.discountPercent}% {offer.name.toLowerCase()}
-              </Text>
-              <Text style={ui.meta}>
-                {formatCurrency(servicePrice(offer).total)} · {offer.duration}{' '}
-                phút
-              </Text>
-              <ActionButton
-                title="Đặt ưu đãi"
-                size="small"
-                onPress={() => book(offer.id)}
-              />
-            </View>
-            <Image
-              source={require('../../assets/images/bath.jpg')}
-              style={styles.offerPhoto}
+          <Text style={styles.shortLabel}>{title}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+});
+
+const FeaturedServices = React.memo(function FeaturedServicesView({
+  navigation,
+}: HomeProps & { day: string }) {
+  const services = useServices();
+  const favorites = ['Tắm', 'Cắt tỉa', 'Spa', 'Trọn gói']
+    .map(category => services.allItems.find(item => item.category === category))
+    .filter((item): item is NonNullable<typeof item> => !!item);
+  const offer = services.allItems.find(item => servicePrice(item).discount > 0);
+  return (
+    <>
+      {offer ? (
+        <View style={styles.offer}>
+          <View style={ui.grow}>
+            <Text style={styles.offerTag}>
+              Ưu đãi · Đến{' '}
+              {offer.promotionEnd?.split('-').reverse().slice(0, 2).join('/')}
+            </Text>
+            <Text style={ui.heading}>
+              Giảm {offer.discountPercent}% {offer.name.toLowerCase()}
+            </Text>
+            <Text style={ui.meta}>
+              {formatCurrency(servicePrice(offer).total)} · {offer.duration}{' '}
+              phút
+            </Text>
+            <ActionButton
+              title="Đặt ưu đãi"
+              size="small"
+              onPress={() =>
+                navigation.navigate(ROUTES.BOOKING, {
+                  serviceId: offer.id,
+                  groomerId: undefined,
+                })
+              }
             />
           </View>
-        ) : null}
-        <View style={ui.between}>
-          <Text style={ui.heading}>Dịch vụ nổi bật</Text>
-          <ActionButton
-            size="small"
-            variant="text"
-            title="Tất cả ›"
-            onPress={() => navigation.navigate(ROUTES.SERVICES)}
+          <Image
+            source={require('../../assets/images/bath.jpg')}
+            style={styles.offerPhoto}
           />
         </View>
-        <DataState
-          loading={services.loading}
-          error={services.error}
-          onRetry={services.retry}
+      ) : null}
+      <View style={ui.between}>
+        <Text style={ui.heading}>Dịch vụ nổi bật</Text>
+        <ActionButton
+          size="small"
+          variant="text"
+          title="Tất cả ›"
+          onPress={() => navigation.navigate(ROUTES.SERVICES)}
         />
-        <View style={styles.grid}>
-          {(favorites.length ? favorites : services.allItems.slice(0, 4)).map(
-            item => (
-              <Pressable
-                key={item.id}
-                accessibilityRole="button"
-                onPress={() => book(item.id)}
-                style={styles.service}
-              >
-                <Image
-                  source={servicePhoto(item)}
-                  style={styles.servicePhoto}
-                />
-                <View style={styles.serviceCopy}>
-                  <Text style={styles.serviceName}>{item.name}</Text>
-                  <Text style={styles.serviceMeta}>
-                    {formatCurrency(servicePrice(item).total)} · {item.duration}{' '}
-                    phút
-                  </Text>
-                </View>
-              </Pressable>
-            ),
-          )}
-        </View>
-        {!services.loading && !services.error && !services.allItems.length ? (
-          <EmptyState message="Dịch vụ đang được cập nhật." />
-        ) : null}
-        <View style={ui.between}>
-          <Text style={ui.heading}>Đội ngũ chăm sóc</Text>
-        </View>
-        <DataState
-          loading={team.loading}
-          error={team.error}
-          onRetry={team.reload}
-        />
-        {(team.data || [])
-          .filter(item => item.acceptingAppointments !== false)
-          .map(item => (
-            <View
-              key={item.gid}
-              style={[
-                ui.card,
-                ui.row,
-                styles.person,
-                compact && styles.smallPerson,
-              ]}
+      </View>
+      <DataState
+        loading={services.loading}
+        error={services.error}
+        onRetry={services.retry}
+      />
+      <View style={styles.grid}>
+        {(favorites.length ? favorites : services.allItems.slice(0, 4)).map(
+          item => (
+            <Pressable
+              key={item.id}
+              accessibilityRole="button"
+              onPress={() =>
+                navigation.navigate(ROUTES.BOOKING, {
+                  serviceId: item.id,
+                  groomerId: undefined,
+                })
+              }
+              style={styles.service}
             >
-              <GroomerAvatar
-                groomer={item}
-                size={compact ? 32 : 38}
-                initials={item.name
-                  .trim()
-                  .split(/\s+/)
-                  .slice(-2)
-                  .map(part => part[0])
-                  .join('')
-                  .toUpperCase()}
-              />
-              <View style={ui.grow}>
-                <Text style={styles.smallTitle}>{item.name}</Text>
-                <Text style={ui.meta}>
-                  {item.title || 'Chăm sóc thú cưng'} ·{' '}
-                  {item.experienceYears || 0} năm
+              <Image source={servicePhoto(item)} style={styles.servicePhoto} />
+              <View style={styles.serviceCopy}>
+                <Text style={styles.serviceName}>{item.name}</Text>
+                <Text style={styles.serviceMeta}>
+                  {formatCurrency(servicePrice(item).total)} · {item.duration}{' '}
+                  phút
                 </Text>
-                {!!item.specialties && (
-                  <View style={styles.tags}>
-                    {item.specialties
-                      .split(/[,;]+/)
-                      .map(t => t.trim())
-                      .filter(Boolean)
-                      .map((tag, i) => (
-                        <Text key={tag + i} style={styles.tag}>
-                          {tag}
-                        </Text>
-                      ))}
-                  </View>
-                )}
               </View>
-              <ActionButton
-                title="Chọn"
-                accessibilityLabel={`Đặt lịch với ${item.name}`}
-                variant="soft"
-                style={styles.choose}
-                textStyle={styles.chooseText}
-                size="small"
-                onPress={() => book(undefined, item.gid)}
-              />
+            </Pressable>
+          ),
+        )}
+      </View>
+      {!services.loading && !services.error && !services.allItems.length ? (
+        <EmptyState message="Dịch vụ đang được cập nhật." />
+      ) : null}
+    </>
+  );
+});
+
+const HomeContent = React.memo(function HomeContentView({
+  navigation,
+  compact,
+}: HomeProps & { compact: boolean }) {
+  const home = useCustomerHome();
+  const now = useStoreClock();
+  const [detail, setDetail] = React.useState<number | null>(null);
+  const store = home.data?.store ?? null;
+  const team = home.data?.team ?? [];
+  const next = (home.data?.appointments ?? [])
+    .filter(
+      item =>
+        ['pending', 'confirmed'].includes(effectiveStatus(item)) &&
+        Date.parse(item.startTime) > Date.now(),
+    )
+    .sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime))[0];
+  return (
+    <>
+      <Shortcuts navigation={navigation} />
+      <Pressable
+        accessibilityRole="button"
+        style={[ui.card, ui.row]}
+        onPress={() => navigation.navigate(ROUTES.STORE_DETAIL, { store })}
+      >
+        <Feather name="home" size={20} color={colors.tealDark} />
+        <View style={ui.grow}>
+          <Text style={ui.label}>{store?.name || 'Thông tin cửa hàng'}</Text>
+          <Text style={ui.meta}>
+            {store
+              ? storeStatus(store, now)
+              : home.loading
+              ? 'Đang tải…'
+              : 'Xem địa chỉ và giờ hoạt động'}
+          </Text>
+        </View>
+        <Feather name="chevron-right" size={17} color={colors.ink} />
+      </Pressable>
+      <View style={ui.between}>
+        <Text style={ui.heading}>Lịch sắp tới</Text>
+        <ActionButton
+          size="small"
+          variant="text"
+          title="Xem lịch ›"
+          onPress={() =>
+            navigation.navigate(ROUTES.APPOINTMENTS, {
+              history: false,
+              request: Date.now(),
+            })
+          }
+        />
+      </View>
+      <DataState
+        loading={home.loading && !next}
+        error={home.error}
+        onRetry={home.reload}
+      />
+      {next ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Xem lịch sắp tới"
+          onPress={() => setDetail(next.aid)}
+          style={styles.next}
+        >
+          <View style={styles.dayTile}>
+            <Text style={styles.month}>
+              {
+                ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][
+                  new Date(
+                    next.startTime.slice(0, 10) + 'T00:00:00Z',
+                  ).getUTCDay()
+                ]
+              }{' '}
+              · T{Number(dateLabel(next.startTime).slice(3, 5))}
+            </Text>
+            <Text style={styles.day}>
+              {dateLabel(next.startTime).slice(0, 2)}
+            </Text>
+          </View>
+          <View style={ui.grow}>
+            <Text style={ui.heading}>
+              {next.petName} · {timeLabel(next.startTime)}
+            </Text>
+            <Text style={styles.serviceMeta}>{appointmentServices(next)}</Text>
+            <StatusPill status={effectiveStatus(next)} />
+          </View>
+          <Feather name="chevron-right" size={20} color={colors.ink} />
+        </Pressable>
+      ) : !home.loading && !home.error ? (
+        <View style={styles.next}>
+          <View style={styles.dayTile}>
+            <Feather name="calendar" size={20} color={colors.tealDark} />
+          </View>
+          <View style={ui.grow}>
+            <Text style={styles.smallTitle}>Chưa có lịch sắp tới</Text>
+            <Text style={styles.serviceMeta}>Lịch mới sẽ hiện tại đây.</Text>
+          </View>
+        </View>
+      ) : null}
+      <FeaturedServices navigation={navigation} day={storeDate(now)} />
+      <View style={ui.between}>
+        <Text style={ui.heading}>Đội ngũ chăm sóc</Text>
+      </View>
+      {team
+        .filter(item => item.acceptingAppointments !== false)
+        .map(item => (
+          <View
+            key={item.gid}
+            style={[
+              ui.card,
+              ui.row,
+              styles.person,
+              compact && styles.smallPerson,
+            ]}
+          >
+            <GroomerAvatar
+              groomer={item}
+              size={compact ? 32 : 38}
+              initials={item.name
+                .trim()
+                .split(/\s+/)
+                .slice(-2)
+                .map(part => part[0])
+                .join('')
+                .toUpperCase()}
+            />
+            <View style={ui.grow}>
+              <Text style={styles.smallTitle}>{item.name}</Text>
+              <Text style={ui.meta}>
+                {item.title || 'Chăm sóc thú cưng'} ·{' '}
+                {item.experienceYears || 0} năm
+              </Text>
+              {!!item.specialties && (
+                <View style={styles.tags}>
+                  {item.specialties
+                    .split(/[,;]+/)
+                    .map(t => t.trim())
+                    .filter(Boolean)
+                    .map((tag, i) => (
+                      <Text key={tag + i} style={styles.tag}>
+                        {tag}
+                      </Text>
+                    ))}
+                </View>
+              )}
             </View>
-          ))}
-        {!team.loading && !team.error && !team.data?.length ? (
-          <EmptyState message="Chưa có nhân viên nhận lịch." />
-        ) : null}
-      </ScrollView>
+            <ActionButton
+              title="Chọn"
+              accessibilityLabel={`Đặt lịch với ${item.name}`}
+              variant="soft"
+              style={styles.choose}
+              textStyle={styles.chooseText}
+              size="small"
+              onPress={() =>
+                navigation.navigate(ROUTES.BOOKING, {
+                  serviceId: undefined,
+                  groomerId: item.gid,
+                })
+              }
+            />
+          </View>
+        ))}
+      {!home.loading && !home.error && !team.length ? (
+        <EmptyState message="Chưa có nhân viên nhận lịch." />
+      ) : null}
       <AppointmentDetails
         item={next && next.aid === detail ? next : null}
         onClose={() => setDetail(null)}
       />
-    </SafeAreaView>
+    </>
   );
-}
+});
+
 const styles = StyleSheet.create({
   content: { ...ui.content, paddingHorizontal: 17, paddingTop: 15, gap: 9 },
   hero: {

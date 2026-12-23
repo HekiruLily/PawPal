@@ -1,7 +1,8 @@
 import React from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Feather from 'react-native-vector-icons/Feather';
 import { colors, sizes, ui } from '../theme';
+import { Thumbnail } from './Thumbnail';
 
 export function PetPhoto({
   name,
@@ -23,7 +24,8 @@ export function PetPhoto({
     : null;
   const dimensions = { width: size, height: size };
   return source ? (
-    <Image
+    <Thumbnail
+      size={320}
       source={source}
       accessibilityLabel={`Ảnh ${name}`}
       style={[styles.photo, dimensions]}

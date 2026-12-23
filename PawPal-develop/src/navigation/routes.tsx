@@ -1,4 +1,10 @@
 export const ROUTES = {
+  MANAGE_STORE: 'ManageStore',
+  WORKING_HOURS: 'WorkingHours',
+  STORE_CLOSURE: 'StoreClosure',
+  STORE_DETAIL: 'StoreDetail',
+  INVOICE: 'Invoice',
+  SERVICE_REVIEW: 'ServiceReview',
   LOGIN: 'Login',
   REGISTER: 'Register',
   RESET_PASSWORD: 'ResetPassword',

@@ -10,6 +10,7 @@ import static com.cpt202.appointment_system.Common.ApiException.require;
 @Getter
 public class AppointmentStatusForm {
     private final String status;
+    @JsonProperty private String paymentMethod;
     private final Integer groomerId;
     private final Long version;
     @JsonCreator

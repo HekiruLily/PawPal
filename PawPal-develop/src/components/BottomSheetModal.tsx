@@ -16,21 +16,33 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, sizes, ui } from '../theme';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 
-export function BottomSheetModal({
-  visible,
-  title,
-  onClose,
-  busy = false,
-  children,
-}: {
+type SheetProps = {
   visible: boolean;
   title: string;
   onClose: () => void;
   busy?: boolean;
   children: React.ReactNode;
-}) {
+};
+
+export function BottomSheetModal(props: SheetProps) {
+  const [present, setPresent] = useState(props.visible);
+  useEffect(() => {
+    if (props.visible) setPresent(true);
+  }, [props.visible]);
+  if (!props.visible && !present) return null;
+  return <Sheet {...props} setPresent={setPresent} />;
+}
+
+// Mount listeners and animation values only while opening, visible or closing.
+function Sheet({
+  visible,
+  title,
+  onClose,
+  busy = false,
+  children,
+  setPresent,
+}: SheetProps & { setPresent: (shown: boolean) => void }) {
   const reduced = useReducedMotion();
-  const [present, setPresent] = useState(visible);
   const [panelHeight, setPanelHeight] = useState(0);
   const { height } = useWindowDimensions();
   const slide = useRef(new Animated.Value(0)).current;
@@ -38,11 +50,6 @@ export function BottomSheetModal({
   const content = useRef({ title, children });
   if (visible) content.current = { title, children };
   useEffect(() => {
-    if (visible && !present) {
-      setPresent(true);
-      return;
-    }
-    if (!present) return;
     const animation = Animated.parallel([
       Animated.timing(slide, {
         toValue: visible ? 1 : 0,
@@ -61,13 +68,13 @@ export function BottomSheetModal({
       if (finished && !visible) setPresent(false);
     });
     return () => animation.stop();
-  }, [visible, present, reduced, slide, scrim]);
+  }, [visible, reduced, slide, scrim, setPresent]);
   function close() {
     if (!busy) onClose();
   }
   return (
     <Modal
-      visible={present}
+      visible
       transparent
       animationType="none"
       statusBarTranslucent={false}

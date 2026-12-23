@@ -25,6 +25,7 @@ export function ManagerAccountScreen({ navigation }: { navigation: any }) {
         </View>
         {(
           [
+            ['Quản lý cửa hàng', 'home', ROUTES.MANAGE_STORE],
             ['Báo cáo và xuất CSV', 'bar-chart-2', ROUTES.REPORTS],
             ['Hồ sơ của tôi', 'user', ROUTES.PROFILE],
             ['Quản lý khách hàng', 'users', ROUTES.USERS],

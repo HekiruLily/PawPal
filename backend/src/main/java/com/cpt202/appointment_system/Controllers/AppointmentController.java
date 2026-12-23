@@ -30,12 +30,20 @@ public class AppointmentController {
     public Result<?> create(@RequestBody com.cpt202.appointment_system.Models.BookingForm form, HttpSession session) {
         return Result.success(booking.create(sessions.customer(session), form), "Đã gửi yêu cầu.");
     }
+    @GetMapping("/api/home")
+    public Result<?> home(javax.servlet.http.HttpServletRequest request) {
+        return Result.success(booking.home(sessions.customer(request.getSession(false))), "OK");
+    }
     @GetMapping("/api/appointments")
     public Result<?> list(@RequestParam(required = false) String status, @RequestParam(required = false) String q,
             @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size,
             @RequestParam(defaultValue = "all") String view,
             @RequestParam(required = false) @DateTimeFormat(pattern = "uuuu-MM-dd") LocalDate date, HttpSession session) {
-        return Result.success(booking.list(sessions.customer(session), false, status, q, page, size, view, date), "OK");
+        var customer = sessions.customer(session);
+        if ("upcoming".equals(view) && Integer.valueOf(0).equals(page) && Integer.valueOf(1).equals(size)
+                && status == null && q == null && date == null)
+            return Result.success(booking.nextForCustomer(customer), "OK");
+        return Result.success(booking.list(customer, false, status, q, page, size, view, date), "OK");
     }
     @GetMapping("/api/appointments/{aid}")
     public Result<?> detail(@org.springframework.web.bind.annotation.PathVariable Integer aid, HttpSession session) {

@@ -1,3 +1,6 @@
+import { backendRevision } from './previewCache';
+import type { Store } from './storeApi';
+import type { Groomer } from './groomerApi';
 import { backendRequest, jsonBody } from './backendSession';
 
 export type AppointmentStatus =
@@ -65,7 +68,46 @@ export type BookingDraft = {
   expectedDiscount: number;
 };
 
+export type Review = {
+  id: number;
+  username: string;
+  serviceNames: string;
+  stars: number;
+  content: string;
+  imageUrl: string;
+  reply?: string;
+};
+export type InvoiceData = {
+  paid: boolean;
+  canReview: boolean;
+  review?: Review;
+  invoice?: {
+    amount: number;
+    discount: number;
+    method: string | null;
+    paidAt: string;
+    storeName: string;
+    address: string;
+    petName: string;
+    groomerName: string;
+  };
+  items?: Appointment['items'];
+};
+export type CustomerHome = {
+  store: Store;
+  team: Groomer[];
+  appointments: Appointment[];
+};
+
 export const appointmentApi = {
+  home: () => backendRequest('/Appointment/api/home') as Promise<CustomerHome>,
+  invoice: (aid: number) =>
+    backendRequest(`/api/appointments/${aid}/invoice`) as Promise<InvoiceData>,
+  postReview: (
+    aid: number,
+    input: Pick<Review, 'stars' | 'content' | 'imageUrl'>,
+  ) =>
+    backendRequest(`/api/appointments/${aid}/review`, jsonBody('POST', input)),
   list: (manager = false, filters?: AppointmentFilters & { page?: number }) =>
     backendRequest(
       (manager
@@ -167,17 +209,53 @@ export const appointmentApi = {
     backendRequest(
       `/Appointment/api/appointments/${item.aid}/cancel?version=${item.version}`,
       { method: 'POST' },
-    ),
-  status: (item: Appointment, status: AppointmentStatus, groomerId?: number) =>
+    ) as Promise<Appointment>,
+  status: (
+    item: Appointment,
+    status: AppointmentStatus,
+    groomerId?: number,
+    paymentMethod?: 'cash' | 'transfer',
+  ) =>
     backendRequest(
       `/maintain/api/appointments/${item.aid}/status`,
-      jsonBody('POST', { status, groomerId, version: item.version }),
+      jsonBody('POST', {
+        status,
+        groomerId,
+        version: item.version,
+        paymentMethod,
+      }),
       true,
-    ),
+    ) as Promise<Appointment>,
   assign: (item: Appointment, groomerId: number) =>
     backendRequest(
       `/maintain/api/appointments/${item.aid}/assign`,
       jsonBody('POST', { groomerId, version: item.version }),
       true,
-    ),
+    ) as Promise<Appointment>,
 };
+
+// One handoff from verified customer sign-in to the first focused home screen.
+export function prepareCustomerHome(uid: string) {
+  const revision = backendRevision;
+  const started = Date.now();
+  let pending: Promise<CustomerHome> | undefined = appointmentApi.home();
+  pending.catch(() => {
+    pending = undefined;
+  });
+  return {
+    cancel() {
+      pending = undefined;
+    },
+    take(currentUid: string) {
+      const request = pending;
+      pending = undefined;
+      const age = Date.now() - started;
+      return currentUid === uid &&
+        revision === backendRevision &&
+        age >= 0 &&
+        age < 5000
+        ? request
+        : undefined;
+    },
+  };
+}

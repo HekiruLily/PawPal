@@ -1,4 +1,6 @@
 import { backendRequest, backendRequestText } from '../src/api/backendSession';
+import { prepareCustomerHome } from '../src/api/appointmentApi';
+import { backendRevision, invalidatePreviews } from '../src/api/previewCache';
 import { request, requestText } from '../src/api/httpClient';
 jest.mock('../src/api/httpClient', () => ({
   request: jest.fn(),
@@ -73,4 +75,51 @@ test('discards a response after account switching and preserves server manager d
   await expect(
     backendRequest('/maintain/api/reports', {}, true),
   ).rejects.toThrow('Cần quyền quản lý');
+});
+
+test('only successful writes invalidate previews', async () => {
+  const before = backendRevision;
+  (request as jest.Mock).mockResolvedValueOnce([]);
+  await backendRequest('/Appointment/api/appointments');
+  expect(backendRevision).toBe(before);
+  (request as jest.Mock).mockRejectedValueOnce(new Error('conflict'));
+  const url = '/maintain/api/appointments/1/status';
+  await expect(backendRequest(url, { method: 'POST' })).rejects.toThrow();
+  expect(backendRevision).toBe(before);
+  (request as jest.Mock).mockResolvedValueOnce({});
+  await backendRequest(url, { method: 'POST' });
+  expect(backendRevision).toBe(before + 1);
+});
+
+test('customer home hands off only one read for the same account', async () => {
+  const uid = mockClients.auth.currentUser!.uid;
+  const data = { appointments: [], team: [], store: { name: 'PawPal' } };
+  (request as jest.Mock).mockResolvedValue(data);
+  const preview = prepareCustomerHome(uid);
+  await expect(preview.take(uid)).resolves.toEqual(data);
+  expect(preview.take(uid)).toBeUndefined();
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(prepareCustomerHome(uid).take('someone-else')).toBeUndefined();
+  const cancelled = prepareCustomerHome(uid);
+  cancelled.cancel();
+  expect(cancelled.take(uid)).toBeUndefined();
+  const stale = prepareCustomerHome(uid);
+  invalidatePreviews();
+  expect(stale.take(uid)).toBeUndefined();
+});
+test('a failed or expired prefetch does not block a new home request', async () => {
+  const uid = mockClients.auth.currentUser!.uid;
+  (request as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+  const failed = prepareCustomerHome(uid);
+  await new Promise<void>(resolve => setTimeout(resolve, 0));
+  expect(failed.take(uid)).toBeUndefined();
+  const now = Date.now();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+  try {
+    const old = prepareCustomerHome(uid);
+    clock.mockReturnValue(now + 5000);
+    expect(old.take(uid)).toBeUndefined();
+  } finally {
+    clock.mockRestore();
+  }
 });

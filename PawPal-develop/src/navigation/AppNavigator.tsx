@@ -1,3 +1,9 @@
+import { ManageStoreScreen } from '../screens/ManageStoreScreen';
+import { WorkingHoursScreen } from '../screens/WorkingHoursScreen';
+import { StoreClosureScreen } from '../screens/StoreClosureScreen';
+import { StoreDetailScreen } from '../screens/StoreDetailScreen';
+import { InvoiceScreen } from '../screens/InvoiceScreen';
+import { ServiceReviewScreen } from '../screens/ServiceReviewScreen';
 import React from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -138,6 +144,21 @@ export function AppNavigator() {
                 name={ROUTES.GROOMER_SCHEDULE}
                 component={GroomerScheduleScreen}
               />
+              <Stack.Screen
+                name={ROUTES.MANAGE_STORE}
+                component={ManageStoreScreen}
+                options={{ animation: 'none' }}
+              />
+              <Stack.Screen
+                name={ROUTES.WORKING_HOURS}
+                component={WorkingHoursScreen}
+                options={{ animation: 'none' }}
+              />
+              <Stack.Screen
+                name={ROUTES.STORE_CLOSURE}
+                component={StoreClosureScreen}
+                options={{ animation: 'none' }}
+              />
               <Stack.Screen name={ROUTES.REPORTS} component={ReportsScreen} />
               <Stack.Screen name={ROUTES.USERS} component={ManageUsersScreen} />
               <Stack.Screen name={ROUTES.MANAGE_USER_DETAIL} component={ManageUserDetailScreen} />
@@ -149,6 +170,21 @@ export function AppNavigator() {
           ) : (
             <>
               <Stack.Screen name={ROUTES.CUSTOMER} component={CustomerTabs} />
+              <Stack.Screen
+                name={ROUTES.STORE_DETAIL}
+                component={StoreDetailScreen}
+                options={{ animation: 'none' }}
+              />
+              <Stack.Screen
+                name={ROUTES.INVOICE}
+                component={InvoiceScreen}
+                options={{ animation: 'none' }}
+              />
+              <Stack.Screen
+                name={ROUTES.SERVICE_REVIEW}
+                component={ServiceReviewScreen}
+                options={{ animation: 'none' }}
+              />
               <Stack.Screen
                 name={ROUTES.BOOKING_SUCCESS}
                 component={BookingSuccessScreen}

@@ -14,8 +14,8 @@ export const PetCard = memo(function PetCardView({
 }: {
   item: Pet;
   disabled?: boolean;
-  onEdit: () => void;
-  onDelete: () => void;
+  onEdit: (item: Pet) => void;
+  onDelete: (item: Pet) => void;
 }) {
   return (
     <View style={styles.card}>
@@ -48,7 +48,7 @@ export const PetCard = memo(function PetCardView({
             accessibilityLabel={`Sửa hồ sơ ${item.name}`}
             variant="secondary"
             size="small"
-            onPress={onEdit}
+            onPress={() => onEdit(item)}
             disabled={disabled}
             icon="edit-2"
           />
@@ -57,7 +57,7 @@ export const PetCard = memo(function PetCardView({
             accessibilityLabel={`Xóa hồ sơ ${item.name}`}
             variant="secondary"
             size="small"
-            onPress={onDelete}
+            onPress={() => onDelete(item)}
             disabled={disabled}
             icon="trash-2"
           />

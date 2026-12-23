@@ -2,7 +2,7 @@ import type { CustomerScreenProps } from '../navigation/types';
 import React, { useEffect, useState } from 'react';
 import { Alert, FlatList, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useAppointments } from '../hooks/useAppointments';
+import { useAppointments, useInvoice } from '../hooks/useAppointments';
 import type { Appointment } from '../api/appointmentApi';
 import {
   canCancel,
@@ -104,6 +104,7 @@ export function AppointmentListScreen({
   }
   const currentDetail =
     data.items.find(item => item.aid === detail?.aid) || null;
+  const { reviewLabel } = useInvoice(currentDetail);
   return (
     <SafeAreaView edges={['top']} style={ui.screen}>
       <TopBar title="Lịch hẹn" />
@@ -200,7 +201,7 @@ export function AppointmentListScreen({
                 title="Hủy lịch"
                 size="small"
                 variant="danger"
-                disabled={data.busy}
+                disabled={data.isBusy(item.aid)}
                 onPress={() => cancel(item)}
               />
             ) : null}
@@ -218,7 +219,45 @@ export function AppointmentListScreen({
               }
             : undefined
         }
-      />
+      >
+        {currentDetail ? (
+          <>
+            <ActionButton
+              title="Địa điểm cửa hàng"
+              variant="secondary"
+              onPress={() => {
+                setDetail(null);
+                navigation.navigate(ROUTES.STORE_DETAIL);
+              }}
+            />
+            {effectiveStatus(currentDetail) === 'completed' ? (
+              <>
+                <ActionButton
+                  title="Xem hóa đơn"
+                  onPress={() => {
+                    setDetail(null);
+                    navigation.navigate(ROUTES.INVOICE, {
+                      appointment: currentDetail,
+                    });
+                  }}
+                />
+                {reviewLabel ? (
+                  <ActionButton
+                    title={reviewLabel}
+                    variant="secondary"
+                    onPress={() => {
+                      setDetail(null);
+                      navigation.navigate(ROUTES.SERVICE_REVIEW, {
+                        appointment: currentDetail,
+                      });
+                    }}
+                  />
+                ) : null}
+              </>
+            ) : null}
+          </>
+        ) : null}
+      </AppointmentDetails>
     </SafeAreaView>
   );
 }

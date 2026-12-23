@@ -76,6 +76,7 @@ export type CustomerAppointmentPage = {
 export type ReportSummary = {
   totalAppointments: number;
   revenue: number;
+  collected?: number;
   uniqueCustomerCount: number;
   statusCounts: Record<string, number>;
   serviceCounts: Record<string, number>;
@@ -177,8 +178,14 @@ export const managerApi = {
     if (!item) throw new Error('Không tìm thấy lịch hẹn.');
     return appointmentApi.status(item, status, item.groomerId);
   },
-  listFeedback: async () => [],
-  replyFeedback: async (_id: number | string, _reply: string) => {
-    throw new Error('Backend chưa cung cấp chức năng phản hồi bình luận.');
-  },
+  listFeedback: (page = 0) =>
+    backendRequest(`/maintain/api/feedback?page=${page}`, {}, true) as Promise<
+      import('./appointmentApi').Review[]
+    >,
+  replyFeedback: (id: number, reply: string) =>
+    backendRequest(
+      `/maintain/api/feedback/${id}/reply`,
+      jsonBody('PUT', { reply }),
+      true,
+    ),
 };

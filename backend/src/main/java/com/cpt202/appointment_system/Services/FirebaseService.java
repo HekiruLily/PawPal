@@ -58,6 +58,41 @@ public class FirebaseService {
             return app;
         } catch (Exception e) { throw new ApiException(503, "Chưa cấu hình Firebase Admin hợp lệ trên backend."); }
     }
+    @Value("${pawpal.firebase.preconnect:false}") private boolean preconnect;
+    @Value("${pawpal.firebase.booking-scope:legacy}") private String bookingScope;
+
+    // Initialize Admin and its OAuth/TLS connections while Spring builds the other beans.
+    // Only read the existing lease timestamp. Never acquire a lease or cache an identity.
+    @javax.annotation.PostConstruct
+    void prepareConnections() {
+        if (!preconnect || !enabled || emulator()) return;
+        // Token verification and revocation use separate HTTPS hosts.
+        for (String endpoint : List.of(
+                "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com",
+                "https://identitytoolkit.googleapis.com/")) readers.execute(() -> {
+            try {
+                // Open the SDK transport to Google's public certificate host. No ID token
+                // or credentials are sent. The SDK still owns key fetching and verification.
+                var url = new com.google.api.client.http.GenericUrl(endpoint);
+                var request = app().getOptions().getHttpTransport().createRequestFactory().buildHeadRequest(url);
+                request.setConnectTimeout(2500).setReadTimeout(2500).setNumberOfRetries(0);
+                request.setFollowRedirects(false).setThrowExceptionOnExecuteError(false);
+                request.execute().ignore();
+            } catch (java.io.IOException | RuntimeException unavailable) {
+                org.slf4j.LoggerFactory.getLogger(FirebaseService.class)
+                        .debug("Firebase host will be contacted during token verification.");
+            }
+        });
+        readers.execute(() -> {
+            try {
+                FirebaseAuth.getInstance(app());
+                read("backendLeases/booking/" + key(bookingScope));
+            } catch (RuntimeException unavailable) {
+                org.slf4j.LoggerFactory.getLogger(FirebaseService.class)
+                        .warn("Firebase preconnect unavailable. Requests will retry normally.");
+            }
+        });
+    }
     public record Identity(String uid, String email) {}
     public Identity verify(String token) {
         return verify(token, true);
@@ -74,8 +109,14 @@ public class FirebaseService {
     }
     public record AuthenticatedAccount(Identity identity, Map<String, JsonNode> data) {}
     public AuthenticatedAccount authenticate(String token) {
+        return authenticate(token, uid -> {});
+    }
+    // The lookup may only read. No authorization or writes until revocation has passed.
+    public AuthenticatedAccount authenticate(String token, java.util.function.Consumer<String> lookup) {
         // Signature, issuer, audience and expiry must pass before trusting a path/UID.
+        long started = System.nanoTime();
         Identity claims = verify(token, false);
+        long verified = System.nanoTime();
         String uid = key(claims.uid());
         java.util.concurrent.Future<Identity> revocation = null;
         boolean complete = false;
@@ -83,10 +124,14 @@ public class FirebaseService {
         try {
             // Revocation remains mandatory. Its network lookup can overlap the profile reads.
             revocation = readers.submit(() -> verify(token));
-            Map<String, JsonNode> data = readMany(List.of("roles/" + uid, "users/" + uid));
+            Map<String, JsonNode> data = readMany(List.of("roles/" + uid, "users/" + uid), () -> lookup.accept(uid));
             long remaining = deadline - System.nanoTime();
             if (remaining <= 0) throw new java.util.concurrent.TimeoutException();
+            long loaded = System.nanoTime();
             Identity trusted = revocation.get(remaining, java.util.concurrent.TimeUnit.NANOSECONDS);
+            org.slf4j.LoggerFactory.getLogger(FirebaseService.class).debug(
+                    "Auth timings ms verify={} profileAndSql={} revocationWait={}",
+                    (verified-started)/1000000, (loaded-verified)/1000000, (System.nanoTime()-loaded)/1000000);
             if (!claims.equals(trusted)) throw new ApiException(401, "Token Firebase không nhất quán.");
             complete = true;
             return new AuthenticatedAccount(trusted, data);
@@ -106,8 +151,11 @@ public class FirebaseService {
             8, 8, 0L, java.util.concurrent.TimeUnit.MILLISECONDS, new java.util.concurrent.ArrayBlockingQueue<>(128),
             new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
     public Map<String, JsonNode> readMany(Collection<String> paths) {
+        return readMany(paths, () -> {});
+    }
+    public Map<String, JsonNode> readMany(Collection<String> paths, Runnable whileReading) {
         long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(readTimeoutMs);
-        return readMany(paths, deadline);
+        return readMany(paths, whileReading, deadline);
     }
     public Map<String, JsonNode> readInBatches(Collection<String> paths) {
         long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(readTimeoutMs);
@@ -115,15 +163,16 @@ public class FirebaseService {
         Map<String, JsonNode> result = new LinkedHashMap<>();
         int batchSize = 16;
         for (int start = 0; start < names.size(); start += batchSize) {
-            result.putAll(readMany(names.subList(start, Math.min(start + batchSize, names.size())), deadline));
+            result.putAll(readMany(names.subList(start, Math.min(start + batchSize, names.size())), () -> {}, deadline));
         }
         return result;
     }
-    private Map<String, JsonNode> readMany(Collection<String> paths, long deadline) {
+    private Map<String, JsonNode> readMany(Collection<String> paths, Runnable whileReading, long deadline) {
         Map<String, java.util.concurrent.Future<JsonNode>> pending = new LinkedHashMap<>();
         boolean complete = false;
         try {
             for (String path : new LinkedHashSet<>(paths)) pending.put(path, readers.submit(() -> read(path)));
+            whileReading.run();
             Map<String, JsonNode> values = new LinkedHashMap<>();
             for (var entry : pending.entrySet()) {
                 long remaining = deadline - System.nanoTime();

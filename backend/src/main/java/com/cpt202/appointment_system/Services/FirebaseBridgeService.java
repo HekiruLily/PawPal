@@ -26,14 +26,16 @@ public class FirebaseBridgeService {
         this.transactions = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
     }
     public User authenticate(String token) {
-        FirebaseService.AuthenticatedAccount authenticated = firebase.authenticate(token);
+        var snapshot = new java.util.concurrent.atomic.AtomicReference<User>();
+        FirebaseService.AuthenticatedAccount authenticated = firebase.authenticate(token,
+                uid -> snapshot.set(users.findByFirebaseUid(uid).orElse(null)));
         FirebaseService.Identity identity = authenticated.identity();
         String uid = FirebaseService.key(identity.uid());
         Map<String, JsonNode> account = authenticated.data();
         boolean manager = "manager".equals(account.get("roles/" + uid).asText());
         JsonNode profile = account.get("users/" + uid);
         // Fresh Firebase authorization + a single SQL read; unchanged profiles need no write transaction.
-        User existing = users.findByFirebaseUid(uid).orElse(null);
+        User existing = snapshot.get();
         if (existing != null && Objects.equals(existing.getEmail(), identity.email().toLowerCase(Locale.ROOT))
                 && Objects.equals(existing.getType(), manager ? 1 : 0)
                 && Objects.equals(existing.getName(), profile.path("name").asText(identity.email()))
@@ -63,6 +65,9 @@ public class FirebaseBridgeService {
     }
     public record Selection(JsonNode pet, Map<String, JsonNode> services) {}
     public Selection prepare(User user, BookingForm form) {
+        return prepare(user, form, null);
+    }
+    Selection prepare(User user, BookingForm form, Runnable readSchedule) {
         if (user.getFirebaseUid() == null) {
             require(form.getFirebasePetId() == null && form.getFirebaseServiceIds() == null, "Đăng nhập Firebase để dùng hồ sơ này.");
             return null;
@@ -73,7 +78,8 @@ public class FirebaseBridgeService {
         List<String> paths = new ArrayList<>(); String petPath = "pets/" + uid + "/" + petId;
         paths.add(petPath);
         for (String id : ids) paths.add("services/" + FirebaseService.key(id));
-        Map<String, JsonNode> data = firebase.readMany(paths);
+        Map<String, JsonNode> data = readSchedule == null ? firebase.readMany(paths)
+                : firebase.readMany(paths, readSchedule);
         JsonNode pet = data.get(petPath);
         if (pet.isNull() || !uid.equals(pet.path("ownerId").asText())) throw new ApiException(404, "Không tìm thấy thú cưng của bạn.");
         Set<String> members = new LinkedHashSet<>();
@@ -93,6 +99,9 @@ public class FirebaseBridgeService {
         return prepared == null ? null : selection(user, form, prepared, lockPet(user, form));
     }
     public List<ServiceType> selection(User user, BookingForm form, Selection prepared, Pet pet) {
+        return selection(user, form, prepared, pet, null);
+    }
+    public List<ServiceType> selection(User user, BookingForm form, Selection prepared, Pet pet, ServiceType linkedService) {
         if (prepared == null) return null;
         String uid = FirebaseService.key(user.getFirebaseUid()), petId = FirebaseService.key(form.getFirebasePetId());
         JsonNode source = prepared.pet();
@@ -104,7 +113,8 @@ public class FirebaseBridgeService {
         Map<String, ServiceType> linked = new HashMap<>();
         List<String> keys = prepared.services().keySet().stream().filter(path -> path.startsWith("services/"))
                 .map(path -> path.substring("services/".length())).toList();
-        services.findByFirebaseKeyIn(keys).forEach(service -> linked.put(service.getFirebaseKey(), service));
+        if (linkedService != null) linked.put(linkedService.getFirebaseKey(), linkedService);
+        else services.findByFirebaseKeyIn(keys).forEach(service -> linked.put(service.getFirebaseKey(), service));
         List<Integer> ids = new ArrayList<>();
         List<ServiceType> selected = new ArrayList<>();
         for (String id : form.getFirebaseServiceIds().stream().sorted().toList()) {

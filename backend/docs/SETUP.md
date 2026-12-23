@@ -59,7 +59,7 @@ Người phụ trách có thể tạo cấu hình từ [mysql-online.env.example
 | `PAWPAL_DB_URL` | URL JDBC gồm hostname, cổng và database. Giữ `sslMode=VERIFY_IDENTITY`, `connectionTimeZone=Asia/Ho_Chi_Minh` và `forceConnectionTimeZoneToSession=true`. |
 | `PAWPAL_DB_USER`, `PAWPAL_DB_PASSWORD` | Thông tin đăng nhập MySQL do quản trị viên cấp riêng. Tách mật khẩu khỏi URL. |
 | `PAWPAL_DDL_AUTO` | Dùng `validate` cho database chung đã có bảng. Nếu thiếu cột, kiểm tra phiên bản schema và sao lưu trước khi quản trị viên cập nhật. |
-| `PAWPAL_DB_POOL_SIZE` | Mặc định 3 kết nối mỗi backend. Tính tổng giới hạn trên mọi máy đang chạy. |
+| `PAWPAL_DB_POOL_SIZE` | Mặc định 3 kết nối mỗi backend. Để chạy đồng thời 3 lượt ghi như bản đo, đặt `PAWPAL_DB_POOL_SIZE=6` trong `backend/.env.mysql-online` rồi khởi động lại. Mỗi backend khi đó giữ 3 kết nối thông thường và 3 kết nối ghi. Kiểm tra tổng hạn mức của tất cả máy trước khi tăng. MySQL online cần hỗ trợ `GET_LOCK` và `RELEASE_ALL_LOCKS` trên cùng phiên, kết nối trực tiếp tới cùng máy chủ ghi. |
 | `PAWPAL_DB_POOL_TIMEOUT_MS` | Mặc định 12000 ms để lấy kết nối từ pool. Toàn bộ yêu cầu HTTP có thể kéo dài hơn. |
 | `PAWPAL_FIREBASE_BOOKING_SCOPE` | Cùng giá trị cho các máy dùng chung MySQL. Mỗi database độc lập cần giá trị riêng, dài 1–64 ký tự gồm chữ Latin, số hoặc dấu gạch ngang. |
 

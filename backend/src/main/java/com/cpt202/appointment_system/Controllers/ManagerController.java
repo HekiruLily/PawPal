@@ -10,6 +10,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.*;
 import com.cpt202.appointment_system.Common.ApiException;
 import com.cpt202.appointment_system.Common.Result;
+import com.cpt202.appointment_system.Common.AppointmentStatus;
 import com.cpt202.appointment_system.Models.*;
 import com.cpt202.appointment_system.Services.ManagerCustomerService;
 import com.cpt202.appointment_system.Services.ManagerPetService;
@@ -91,9 +92,20 @@ public class ManagerController {
     public Result<?> appointment(@org.springframework.web.bind.annotation.PathVariable Integer aid, javax.servlet.http.HttpSession session) {
         return Result.success(booking.detail(sessions.manager(session), aid), "OK");
     }
+    // Reject duplicate submissions before acquiring a connection. SQL checks the version across servers.
+    private final java.util.Set<Integer> confirming = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     @PostMapping("/api/appointments/{aid}/status")
     public Result<?> status(@org.springframework.web.bind.annotation.PathVariable Integer aid, @RequestBody AppointmentStatusForm input, javax.servlet.http.HttpSession session) {
-        return Result.success(booking.transition(sessions.manager(session), aid, input.getStatus(), input.getGroomerId(), input.getVersion()), "OK");
+        User manager = sessions.manager(session);
+        boolean confirm = input.getStatus() != null && "confirmed".equals(AppointmentStatus.normalize(input.getStatus()));
+        if (confirm && !confirming.add(aid))
+            throw new com.cpt202.appointment_system.Common.ApiException(409, "Lịch đang được xác nhận. Vui lòng tải lại.");
+        try {
+            return Result.success(booking.transition(manager, aid, input.getStatus(), input.getGroomerId(), input.getVersion(), input.getPaymentMethod()), "OK");
+        } finally {
+            if (confirm) confirming.remove(aid);
+        }
     }
     @PostMapping("/api/appointments/{aid}/assign")
     public Result<?> assign(@org.springframework.web.bind.annotation.PathVariable Integer aid, @RequestBody AppointmentStatusForm input, javax.servlet.http.HttpSession session) {
@@ -115,9 +127,10 @@ public class ManagerController {
     public Result<?> report(@RequestParam(defaultValue="7") String period,
             @RequestParam(defaultValue="false") boolean summary,
             @RequestParam(required=false) String from, @RequestParam(required=false) String to,
-            javax.servlet.http.HttpSession session) {
-        sessions.manager(session);
-        return Result.success(reports.report(period, reportDate(from), reportDate(to), summary), "OK");
+            javax.servlet.http.HttpServletRequest request) {
+        sessions.manager(request.getSession(false));
+        LocalDate start = reportDate(from), end = reportDate(to);
+        return Result.success(summary ? reports.reportSummary(period, start, end) : reports.report(period, start, end), "OK");
     }
     @GetMapping(value="/api/reports.csv", produces="text/csv;charset=UTF-8")
     public org.springframework.http.ResponseEntity<String> csv(@RequestParam(defaultValue="7") String period,
@@ -141,7 +154,7 @@ public class ManagerController {
     @GetMapping("/api/dashboard")
     public Result<?> dashboard(@RequestParam(defaultValue="7") String period, @RequestParam(defaultValue="false") boolean summary, javax.servlet.http.HttpSession session) {
         sessions.manager(session);
-        Map<String, Object> result = reports.dashboard(period, summary);
+        Map<String, Object> result = summary ? reports.dashboardSummary(period) : reports.dashboard(period, false);
         result.put("petCount", managerPets.countActivePets());
         return Result.success(result, "OK");
     }
