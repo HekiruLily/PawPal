@@ -57,6 +57,10 @@ public class Groomer {
     @org.hibernate.annotations.ColumnDefault("true")
     private Boolean acceptingAppointments;
 
+    public boolean providesVeterinaryCare() {
+        return Boolean.TRUE.equals(veterinary)
+                || (title != null && "Bác sĩ thú y".equalsIgnoreCase(title.strip()));
+    }
 
     public Groomer() {
     }

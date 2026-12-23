@@ -21,6 +21,7 @@ import {
   validBookingDate,
 } from '../utils/appointments';
 import { formatCurrency, servicePrice } from '../utils/currency';
+import { isVeterinaryGroomer } from '../utils/groomers';
 import { servicePhoto } from '../components/ServiceCard';
 import { TopBar } from '../components/TopBar';
 import { IconButton } from '../components/IconButton';
@@ -89,7 +90,7 @@ export function BookingScreen({
     person =>
       person.acceptingAppointments !== false &&
       (!selected.length ||
-        !!person.veterinary === (selected[0].category === 'Sức khỏe')),
+        isVeterinaryGroomer(person) === (selected[0].category === 'Sức khỏe')),
   );
   const invalidStaff =
     !!groomerId &&

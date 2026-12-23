@@ -720,7 +720,7 @@ public class BookingService {
                 && a.startTime().toInstant().isBefore(end) && a.finishTime().toInstant().isAfter(start)).collect(Collectors.toList());
         if (busy.stream().anyMatch(a -> Objects.equals(a.petId(), petId))) return null;
         return staff.stream().filter(g -> picked == null || picked.equals(g.getGid())).filter(g -> !Boolean.FALSE.equals(g.getAcceptingAppointments()))
-                .filter(g -> (Boolean.TRUE.equals(g.getVeterinary()) || "Bác sĩ thú y".equalsIgnoreCase(g.getTitle())) == veterinary)
+                .filter(g -> g.providesVeterinaryCare() == veterinary)
                 .sorted(Comparator.comparing(Groomer::getGid)).filter(g -> busy.stream().noneMatch(a -> a.groomerId().equals(g.getGid()))).findFirst().orElse(null);
     }
     private void applyItems(Appointment a, List<AppointmentItem> items) {

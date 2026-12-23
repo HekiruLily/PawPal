@@ -1,45 +1,70 @@
 import React, { useState } from 'react';
-import {
-  Image,
-  Button,
-  FlatList,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { FlatList, Image, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { managerApi } from '../api/managerApi';
+import type { Review } from '../api/appointmentApi';
+import { ActionButton } from '../components/ActionButton';
+import { DataState } from '../components/DataState';
 import { EmptyState } from '../components/EmptyState';
+import { FormField } from '../components/FormField';
+import { IconButton } from '../components/IconButton';
 import { TopBar } from '../components/TopBar';
 import { PREVIEW_FRESH_MS, useApiData } from '../hooks/useApiData';
 import { useSaveChanges } from '../hooks/useStore';
-import { DataState } from '../components/DataState';
-import type { Review } from '../api/appointmentApi';
-import { colors, spacing } from '../theme';
-import { IconButton } from '../components/IconButton';
+import type { RootScreenProps } from '../navigation/types';
+import { colors, spacing, ui } from '../theme';
+import { errorMessage, isNetworkFailure } from '../utils/errors';
 
-export function FeedbackScreen({ navigation }: { navigation: any }) {
-  const [replies, setReplies] = useState<Record<number, string>>({});
+export function FeedbackScreen({ navigation }: RootScreenProps<'Feedback'>) {
+  const [drafts, setDrafts] = useState<Record<number, string>>({});
   const [page, setPage] = useState(0);
+  const [notice, setNotice] = useState('');
+  const [activeId, setActiveId] = useState<number>();
+  const [issue, setIssue] = useState<{ id: number; message: string }>();
   const state = useApiData(
     page === 0 ? managerApi.listFeedback : () => managerApi.listFeedback(page),
     String(page),
     null,
     page === 0 ? PREVIEW_FRESH_MS : 0,
     page === 0,
+    true,
   );
   const mutation = useSaveChanges();
-  function reply(item: Review) {
-    const text = replies[item.id]?.trim();
-    if (text)
-      mutation.save(
-        () => managerApi.replyFeedback(item.id, text),
-        () => (page ? setPage(0) : state.reload()),
-      );
+  const items = state.data?.items ?? [];
+
+  function finish(id: number, message: string) {
+    setDrafts(previous => {
+      const next = { ...previous };
+      delete next[id];
+      return next;
+    });
+    setNotice(message);
+    if (page > 0 && items.length === 1) setPage(page - 1);
+    else state.reload();
   }
+
+  function reply(item: Review) {
+    const text = drafts[item.id]?.trim();
+    if (!text || mutation.busy || state.loading) return;
+    setActiveId(item.id);
+    setIssue(undefined);
+    setNotice('');
+    mutation.save(
+      () => managerApi.replyFeedback(item.id, text),
+      () => finish(item.id, 'Đã gửi phản hồi.'),
+      reason => {
+        if ((reason as { status?: number }).status === 409) {
+          finish(item.id, 'Bình luận này đã được trả lời.');
+          return;
+        }
+        setIssue({ id: item.id, message: errorMessage(reason) });
+        if (isNetworkFailure(reason)) state.reload();
+      },
+    );
+  }
+
   return (
-    <SafeAreaView style={styles.screen}>
+    <SafeAreaView style={ui.screen}>
       <TopBar
         title="Phản hồi bình luận"
         manager
@@ -51,69 +76,122 @@ export function FeedbackScreen({ navigation }: { navigation: any }) {
           />
         }
       />
-      <Text style={styles.notice}>
-        Bình luận chờ phản hồi · Trang {page + 1}
-      </Text>
-      {mutation.error ? (
-        <Text style={styles.comment}>{mutation.error}</Text>
-      ) : null}
-      {state.loading || state.error ? (
-        <DataState
-          loading={state.loading}
-          error={state.error}
-          onRetry={state.reload}
+      <View style={[ui.managerContent, ui.between]}>
+        <View style={ui.grow}>
+          <Text style={ui.heading}>Bình luận chờ phản hồi</Text>
+          {page > 0 || state.data?.hasNext ? (
+            <Text style={ui.meta}>Trang {page + 1}</Text>
+          ) : null}
+        </View>
+        <ActionButton
+          title="Làm mới"
+          size="small"
+          variant="text"
+          disabled={mutation.busy || state.loading}
+          onPress={state.reload}
         />
+      </View>
+      {notice ? (
+        <View style={ui.managerContent}>
+          <Text accessibilityLiveRegion="polite" style={styles.notice}>
+            {notice}
+          </Text>
+        </View>
+      ) : null}
+      {!state.data && (state.loading || state.error) ? (
+        <View style={ui.managerContent}>
+          <DataState
+            loading={state.loading}
+            error={state.error}
+            onRetry={state.reload}
+          />
+        </View>
       ) : (
         <FlatList
-          data={state.data || []}
+          data={items}
           onRefresh={state.reload}
           refreshing={state.loading}
+          keyboardShouldPersistTaps="handled"
           keyExtractor={item => String(item.id)}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={ui.managerContent}
           ListFooterComponent={
-            <View>
-              {page > 0 ? (
-                <Button
-                  title="Trang trước"
-                  disabled={mutation.busy}
-                  onPress={() => setPage(page - 1)}
-                />
-              ) : null}
-              {state.data?.length === 25 ? (
-                <Button
-                  title="Trang sau"
-                  disabled={mutation.busy}
-                  onPress={() => setPage(page + 1)}
-                />
-              ) : null}
-            </View>
+            page > 0 || state.data?.hasNext ? (
+              <View style={ui.between}>
+                {page > 0 ? (
+                  <ActionButton
+                    title="Trang trước"
+                    variant="secondary"
+                    size="small"
+                    disabled={mutation.busy || state.loading}
+                    onPress={() => setPage(page - 1)}
+                  />
+                ) : (
+                  <View />
+                )}
+                {state.data?.hasNext ? (
+                  <ActionButton
+                    title="Trang sau"
+                    variant="secondary"
+                    size="small"
+                    disabled={mutation.busy || state.loading}
+                    onPress={() => setPage(page + 1)}
+                  />
+                ) : null}
+              </View>
+            ) : null
           }
           ListEmptyComponent={
-            <EmptyState message="Chưa có bình luận cần phản hồi." />
+            <EmptyState
+              message={
+                page > 0
+                  ? 'Trang này đã hết bình luận.'
+                  : 'Chưa có bình luận cần phản hồi.'
+              }
+            />
           }
           renderItem={({ item }) => (
-            <View style={styles.card}>
-              <Text style={styles.author}>{item.username || 'Khách hàng'}</Text>
-              <Text style={styles.comment}>
-                {item.serviceNames} · {item.stars}/5
+            <View style={ui.card}>
+              <View style={ui.between}>
+                <Text style={[ui.heading, ui.grow]}>
+                  {item.username || 'Khách hàng'}
+                </Text>
+                <Text style={styles.stars}>{item.stars}/5 sao</Text>
+              </View>
+              <Text style={ui.meta}>
+                {[item.serviceNames, `Lịch #${item.id}`]
+                  .filter(Boolean)
+                  .join(' · ')}
               </Text>
-              <Text style={styles.comment}>{item.content}</Text>
-              {item.imageUrl ? (
-                <Image source={{ uri: item.imageUrl }} style={styles.photo} />
+              {item.content ? (
+                <Text style={ui.body}>{item.content}</Text>
               ) : null}
-              <TextInput
-                value={replies[item.id] || ''}
+              {item.imageUrl ? (
+                <Image
+                  accessibilityLabel="Ảnh đánh giá của khách hàng"
+                  source={{ uri: item.imageUrl }}
+                  style={styles.photo}
+                />
+              ) : null}
+              <FormField
+                label="Phản hồi của cửa hàng"
+                value={drafts[item.id] || ''}
                 onChangeText={value =>
-                  setReplies({ ...replies, [item.id]: value })
+                  setDrafts(previous => ({ ...previous, [item.id]: value }))
                 }
                 style={styles.input}
-                placeholder="Nhập phản hồi..."
+                placeholder="Nhập phản hồi…"
                 multiline
+                maxLength={500}
+                editable={!mutation.busy}
+                error={issue?.id === item.id ? issue.message : undefined}
               />
-              <Button
-                disabled={mutation.busy || !replies[item.id]?.trim()}
+              <ActionButton
+                disabled={
+                  mutation.busy || state.loading || !drafts[item.id]?.trim()
+                }
+                loading={mutation.busy && activeId === item.id}
                 title="Gửi phản hồi"
-                color={colors.teal}
+                icon="send"
                 onPress={() => reply(item)}
               />
             </View>
@@ -125,27 +203,8 @@ export function FeedbackScreen({ navigation }: { navigation: any }) {
 }
 
 const styles = StyleSheet.create({
-  photo: { width: '100%', height: 160, borderRadius: 12 },
-  screen: { flex: 1, backgroundColor: colors.bg },
-  list: { padding: spacing.lg },
-  card: {
-    padding: spacing.md,
-    marginBottom: spacing.md,
-    borderRadius: 16,
-    backgroundColor: colors.card,
-    borderWidth: 1,
-    borderColor: colors.line,
-  },
-  author: { fontWeight: '800', color: colors.ink },
-  notice: { paddingHorizontal: 15, marginTop: 13, color: colors.muted },
-  comment: { marginVertical: spacing.sm, color: colors.muted },
-  input: {
-    minHeight: 70,
-    padding: spacing.sm,
-    marginBottom: spacing.sm,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 12,
-    textAlignVertical: 'top',
-  },
+  photo: { width: '100%', height: 160, borderRadius: spacing.smallRadius },
+  input: { minHeight: 80 },
+  stars: { ...ui.label, color: colors.tealDark },
+  notice: { ...ui.body, color: colors.tealDark },
 });

@@ -1,5 +1,6 @@
 import { backendRequest, backendRequestText, jsonBody } from './backendSession';
 import { appointmentApi, Appointment } from './appointmentApi';
+import type { Review } from './appointmentApi';
 import type { PetDraft } from './petApi';
 
 export type ManagerPetSummary = {
@@ -24,6 +25,7 @@ export type ManagerPetPage = {
   total: number;
   hasNext: boolean;
 };
+export type FeedbackPage = { items: Review[]; page: number; hasNext: boolean };
 export type ManagerPetUpdate = Omit<PetDraft, 'age' | 'imageURL'> & {
   age: number;
   version: string;
@@ -177,14 +179,20 @@ export const managerApi = {
     if (!item) throw new Error('Không tìm thấy lịch hẹn.');
     return appointmentApi.status(item, status, item.groomerId);
   },
-  listFeedback: (page = 0) =>
-    backendRequest(`/maintain/api/feedback?page=${page}`, {}, true) as Promise<
-      import('./appointmentApi').Review[]
-    >,
+  listFeedback: async (page = 0): Promise<FeedbackPage> => {
+    const data: FeedbackPage | Review[] = await backendRequest(
+      `/maintain/api/feedback?page=${page}&paged=true`,
+      {},
+      true,
+    );
+    return Array.isArray(data)
+      ? { items: data, page, hasNext: data.length === 25 }
+      : data;
+  },
   replyFeedback: (id: number, reply: string) =>
     backendRequest(
       `/maintain/api/feedback/${id}/reply`,
       jsonBody('PUT', { reply }),
       true,
-    ),
+    ) as Promise<Review>,
 };

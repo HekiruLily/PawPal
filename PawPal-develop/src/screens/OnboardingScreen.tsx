@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ActionButton } from '../components/ActionButton';
-import { ROUTES } from '../navigation/routes';
+import type { RootScreenProps } from '../navigation/types';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { colors, ui } from '../theme';
 const slides = [
@@ -50,8 +50,19 @@ function PageDot({ active, reduced }: { active: boolean; reduced: boolean }) {
     />
   );
 }
-export function OnboardingScreen({ navigation }: { navigation: any }) {
+export function OnboardingScreen({ navigation }: RootScreenProps<'Intro'>) {
+  return <OnboardingContent onFinish={navigation.goBack} />;
+}
+
+export function OnboardingContent({
+  onFinish,
+  finishing = false,
+}: {
+  onFinish: () => void;
+  finishing?: boolean;
+}) {
   const [index, setIndex] = useState(0);
+  const lastPage = index === slides.length - 1;
   const { width, height } = useWindowDimensions();
   const photoHeight =
     height <= 560 ? 107 : Math.min(290, Math.max(108, height * 0.35));
@@ -73,10 +84,6 @@ export function OnboardingScreen({ navigation }: { navigation: any }) {
       }),
     [],
   );
-  function finish() {
-    if (navigation.canGoBack()) navigation.goBack();
-    else navigation.replace(ROUTES.LOGIN);
-  }
   return (
     <SafeAreaView style={ui.screen}>
       <View style={styles.top}>
@@ -84,7 +91,8 @@ export function OnboardingScreen({ navigation }: { navigation: any }) {
           title="Bỏ qua"
           variant="text"
           size="small"
-          onPress={finish}
+          onPress={onFinish}
+          disabled={finishing}
         />
       </View>
       <ScrollView
@@ -114,7 +122,7 @@ export function OnboardingScreen({ navigation }: { navigation: any }) {
         <View
           accessible
           accessibilityLiveRegion="polite"
-          accessibilityLabel={`Trang ${index + 1} trên 3`}
+          accessibilityLabel={`Trang ${index + 1} trên ${slides.length}`}
           style={styles.dots}
         >
           {slides.map((_, i) => (
@@ -122,8 +130,12 @@ export function OnboardingScreen({ navigation }: { navigation: any }) {
           ))}
         </View>
         <ActionButton
-          title={index === 2 ? 'Bắt đầu' : 'Tiếp tục'}
-          onPress={() => (index === 2 ? finish() : setIndex(index + 1))}
+          title={lastPage ? 'Bắt đầu' : 'Tiếp tục'}
+          onPress={() => {
+            if (lastPage) onFinish();
+            else setIndex(previous => Math.min(previous + 1, slides.length - 1));
+          }}
+          disabled={finishing}
         />
       </View>
     </SafeAreaView>

@@ -28,6 +28,7 @@ export function useApiData<T>(
   initialData: T | null = null,
   freshForMs = 0,
   reuseOnRemount: boolean | symbol = false,
+  revalidateOnFocus = false,
 ) {
   const { user, listPreviews } = useAuth();
   const shared = reuseOnRemount && user && freshForMs ? listPreviews : null;
@@ -39,6 +40,7 @@ export function useApiData<T>(
     scope: string;
     data: T | null;
     error: string;
+    errorStatus?: number;
   }>(() => {
     // Start with a valid session preview to avoid mounting the loader first.
     const entry = shared?.get(namespace ?? load)?.get(scope) as
@@ -71,7 +73,7 @@ export function useApiData<T>(
       setSnapshot(previous =>
         previous.scope === requestScope
           ? previous.error
-            ? { ...previous, error: '' }
+            ? { ...previous, error: '', errorStatus: undefined }
             : previous
           : { scope: requestScope, data: null, error: '' },
       );
@@ -97,6 +99,7 @@ export function useApiData<T>(
             scope: requestScope,
             data: null,
             error: errorMessage(reason),
+            errorStatus: (reason as { status?: number })?.status,
           });
         }
       } finally {
@@ -134,10 +137,13 @@ export function useApiData<T>(
             : { scope, data: entry.data, error: '' },
         );
         setLoading(false);
-        // Recheck once if the user stays on a reused preview.
-        refresh = setTimeout(() => {
-          if (entries.get(scope) === entry) reload();
-        }, freshForMs - age);
+        if (revalidateOnFocus) reload();
+        else {
+          // Recheck once if the user stays on a reused preview.
+          refresh = setTimeout(() => {
+            if (entries.get(scope) === entry) reload();
+          }, freshForMs - age);
+        }
       } else fetchData(pendingPreview(entries, scope));
       // Android can emit an initial "active" event after the first request.
       let suspended =
@@ -160,11 +166,21 @@ export function useApiData<T>(
         state.active = false;
         state.generation++;
       };
-    }, [fetchData, freshForMs, namespace, owner, reload, scope, shared]),
+    }, [
+      fetchData,
+      freshForMs,
+      namespace,
+      owner,
+      reload,
+      revalidateOnFocus,
+      scope,
+      shared,
+    ]),
   );
   return {
     data: snapshot.scope === scope ? snapshot.data : null,
     error: snapshot.scope === scope ? snapshot.error : '',
+    errorStatus: snapshot.scope === scope ? snapshot.errorStatus : undefined,
     loading: snapshot.scope !== scope || loading,
     reload,
   };

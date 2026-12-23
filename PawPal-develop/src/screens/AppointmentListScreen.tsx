@@ -104,7 +104,11 @@ export function AppointmentListScreen({
   }
   const currentDetail =
     data.items.find(item => item.aid === detail?.aid) || null;
-  const { reviewLabel } = useInvoice(currentDetail);
+  const {
+    reviewLabel,
+    error: invoiceError,
+    reload: reloadInvoice,
+  } = useInvoice(currentDetail);
   return (
     <SafeAreaView edges={['top']} style={ui.screen}>
       <TopBar title="Lịch hẹn" />
@@ -241,7 +245,13 @@ export function AppointmentListScreen({
                     });
                   }}
                 />
-                {reviewLabel ? (
+                {invoiceError ? (
+                  <DataState
+                    loading={false}
+                    error={invoiceError}
+                    onRetry={reloadInvoice}
+                  />
+                ) : reviewLabel ? (
                   <ActionButton
                     title={reviewLabel}
                     variant="secondary"

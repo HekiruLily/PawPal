@@ -1,11 +1,14 @@
 import React from 'react';
-import { Alert, Text, TextInput } from 'react-native';
+import { Alert, ScrollView, Text, TextInput, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import TestRenderer, { act } from 'react-test-renderer';
 import { NavigationContainer } from '@react-navigation/native';
 import { AppNavigator } from '../src/navigation/AppNavigator';
 import { ToastProvider } from '../src/context/ToastContext';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { HomeScreen } from '../src/screens/HomeScreen';
+import { GroomerListScreen } from '../src/screens/GroomerListScreen';
+import { GroomerDetailScreen } from '../src/screens/GroomerDetailScreen';
 import { BookingScreen } from '../src/screens/BookingScreen';
 import { ServiceListScreen } from '../src/screens/ServiceListScreen';
 import { PetListScreen } from '../src/screens/PetListScreen';
@@ -27,10 +30,16 @@ import { ChipFilterBar } from '../src/components/ChipFilterBar';
 import { MetricGrid } from '../src/components/ReportCharts';
 import { AppointmentCard } from '../src/components/AppointmentCard';
 import { FormField } from '../src/components/FormField';
+import { HomeHeroCarousel } from '../src/components/HomeHeroCarousel';
+import { OnboardingContent } from '../src/screens/OnboardingScreen';
+import { STORAGE_KEYS } from '../src/storage/keys';
 import { appointmentApi } from '../src/api/appointmentApi';
 import { managerApi, type ManagerCustomerDetail, type ManagerPetDetail } from '../src/api/managerApi';
-import type { Groomer } from '../src/api/groomerApi';
+import { groomerApi, type Groomer } from '../src/api/groomerApi';
 jest.setTimeout(20000);
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
 jest.mock(
   'react-native-safe-area-context',
   () => require('react-native-safe-area-context/jest/mock').default,
@@ -92,21 +101,31 @@ jest.mock('../src/api/profileApi', () => ({
   },
 }));
 jest.mock('../src/hooks/useApiData', () => ({
-  useApiData: (load: () => Promise<unknown>, key = '') => key === 'users' || /^(manager-pet|customers?|customer-pets|customer-form):/.test(key) ||
+  useApiData: (load: () => Promise<unknown>, key = '') =>
+    key === 'users' ||
+    /^(manager-pet|customers?|customer-pets|customer-form|public-groomers?):/.test(
+      key,
+    ) ||
+    (mockHomeUsesApi && key === 'customer-home') ||
     (mockDashboardUsesApi && ['7', '30', 'all'].includes(key))
-    ? jest.requireActual('../src/hooks/useApiData').useApiData(load, key)
-    : ({
-    data: null,
-    error: 'Đang chờ kết nối dữ liệu',
-    loading: false,
-    reload: jest.fn(),
-  }),
+      ? jest.requireActual('../src/hooks/useApiData').useApiData(load, key)
+      : {
+          data: null,
+          error: 'Đang chờ kết nối dữ liệu',
+          loading: false,
+          reload: jest.fn(),
+        },
 }));
-jest.mock('../src/hooks/useGroomers', () => ({
-  useGroomers: () => ({ items: mockGroomers, loading: false }),
-}));
+jest.mock('../src/hooks/useGroomers', () => {
+  const actual = jest.requireActual('../src/hooks/useGroomers');
+  return {
+    ...actual,
+    useGroomers: () => ({ items: mockGroomers, data: mockGroomers, loading: false }),
+  };
+});
 jest.mock('../src/api/appointmentApi', () => ({
   appointmentApi: {
+    home: jest.fn().mockResolvedValue({ store: null, team: [], appointments: [] }),
     list: jest.fn().mockResolvedValue([]),
     managerCapabilities: jest.fn().mockResolvedValue({
       managerRescheduleEnabled: false,
@@ -115,6 +134,7 @@ jest.mock('../src/api/appointmentApi', () => ({
 }));
 let mockGroomers: Partial<Groomer>[] = [];
 let mockDashboardUsesApi = false;
+let mockHomeUsesApi = false;
 const mockAuth = {
   user: {
     uid: 'customer',
@@ -152,11 +172,80 @@ async function press(label: string) {
 }
 afterEach(async () => {
   if (tree) await act(() => tree.unmount());
+  await AsyncStorage.clear();
   mockGroomers = [];
   mockDashboardUsesApi = false;
+  mockHomeUsesApi = false;
   jest.mocked(appointmentApi.list).mockReset().mockResolvedValue([]);
+  jest
+    .mocked(appointmentApi.home)
+    .mockReset()
+    .mockResolvedValue({ store: null as any, team: [], appointments: [] });
   jest.restoreAllMocks();
 });
+
+test('home carousel updates the indicators and opens the three customer tabs', async () => {
+  mockAuth.user.role = 'customer';
+  await render();
+  const carousel = tree.root.findByType(HomeHeroCarousel);
+  const frame = carousel
+    .findAllByType(View)
+    .find(node => typeof node.props.onLayout === 'function');
+  await act(() =>
+    frame!.props.onLayout({ nativeEvent: { layout: { width: 320 } } }),
+  );
+  const indicators = [
+    'Banner 1 trên 3, Chăm sóc bé cưng',
+    'Banner 2 trên 3, Dịch vụ chăm sóc',
+    'Banner 3 trên 3, Hồ sơ thú cưng',
+  ];
+  function isSelected(label: string) {
+    return carousel.findAllByProps({ accessibilityLabel: label })[0].props
+      .accessibilityState.selected;
+  }
+
+  expect(isSelected(indicators[0])).toBe(true);
+  await press('Đặt lịch từ banner');
+  expect(tree.root.findAllByType(BookingScreen)).toHaveLength(1);
+  await press('Đóng đặt lịch');
+
+  const pages = carousel.findByType(ScrollView);
+  await act(() => {
+    pages.props.onMomentumScrollEnd({
+      nativeEvent: { contentOffset: { x: 320 } },
+    });
+  });
+  expect(isSelected(indicators[1])).toBe(true);
+  await press('Xem dịch vụ từ banner');
+  expect(tree.root.findAllByType(ServiceListScreen)).toHaveLength(1);
+  await press('Trang chủ');
+
+  await press(indicators[2]);
+  expect(isSelected(indicators[2])).toBe(true);
+  await press('Xem thú cưng từ banner');
+  expect(tree.root.findAllByType(PetListScreen)).toHaveLength(1);
+});
+
+test.each(['customer', 'manager'] as const)(
+  'a restored %s session skips first-run intro and can replay it',
+  async role => {
+    mockAuth.user.role = role;
+    await render();
+    expect(tree.root.findAllByType(OnboardingContent)).toHaveLength(0);
+    expect(await AsyncStorage.getItem(STORAGE_KEYS.INTRO_SEEN)).toBe('1');
+
+    await press(role === 'customer' ? 'Hồ sơ của tôi' : 'Tài khoản');
+    await press('Xem giới thiệu');
+    expect(tree.root.findAllByType(OnboardingContent)).toHaveLength(1);
+    await press('Bỏ qua');
+    expect(tree.root.findAllByType(OnboardingContent)).toHaveLength(0);
+    expect(
+      tree.root.findAllByType(
+        role === 'customer' ? ProfileScreen : ManagerAccountScreen,
+      ),
+    ).toHaveLength(1);
+  },
+);
 
 test('customer reaches all five tabs, exits booking, and opens profile', async () => {
   mockAuth.user.role = 'customer';
@@ -468,4 +557,151 @@ test('manager opens each groomer schedule by ID and returns to the same search',
   });
   expect(visibleText()).toContain('Nhân viên này chưa có lịch sắp tới.');
   expect(visibleText()).not.toContain('Bông');
+});
+
+test('customer browses, searches, filters groomers, opens intro by ID, keeps filters on back, and books', async () => {
+  mockAuth.user.role = 'customer';
+  const linhSpa: Groomer = {
+    gid: 11,
+    name: 'Linh',
+    gender: 'Nữ',
+    rank: 4,
+    title: 'Chuyên viên spa',
+    experienceYears: 5,
+    specialties: 'Tắm thảo dược, Cắt tỉa',
+    description: 'Chuyên chăm sóc Poodle và bé cưng nhút nhát.',
+    veterinary: false,
+    acceptingAppointments: true,
+  };
+  const linhVet: Groomer = {
+    gid: 22,
+    name: 'Linh',
+    gender: 'Nam',
+    rank: 5,
+    title: 'Bác sĩ thú y',
+    experienceYears: 9,
+    specialties: 'Khám tổng quát, Tiêm phòng',
+    description: 'No Description',
+    veterinary: true,
+    acceptingAppointments: true,
+  };
+  mockGroomers = [linhSpa, linhVet];
+  const listPublic = jest
+    .spyOn(groomerApi, 'listPublic')
+    .mockImplementation(async filters => {
+      if (filters?.veterinary === true) return [linhVet];
+      if (filters?.veterinary === false) return [linhSpa];
+      if (filters?.q === 'khongco') return [];
+      return [linhSpa, linhVet];
+    });
+  const getPublicById = jest
+    .spyOn(groomerApi, 'getPublicById')
+    .mockImplementation(async gid => (gid === 22 ? linhVet : linhSpa));
+
+  await render();
+  await press('Xem tất cả đội ngũ chăm sóc');
+  expect(tree.root.findAllByType(GroomerListScreen)).toHaveLength(1);
+  expect(listPublic).toHaveBeenCalledWith(undefined);
+
+  const listScreen = () => tree.root.findByType(GroomerListScreen);
+  const searchInput = () => listScreen().findByType(TextInput);
+  await act(async () => searchInput().props.onChangeText('Linh'));
+  await act(async () => searchInput().props.onSubmitEditing());
+  expect(listPublic).toHaveBeenLastCalledWith({ q: 'Linh' });
+
+  await press('Khám thú y');
+  expect(listPublic).toHaveBeenLastCalledWith({ q: 'Linh', veterinary: true });
+
+  await press('Chi tiết giới thiệu Linh');
+  expect(tree.root.findAllByType(GroomerDetailScreen)).toHaveLength(1);
+  expect(getPublicById).toHaveBeenLastCalledWith(22);
+  const detailTexts = () =>
+    tree.root
+      .findByType(GroomerDetailScreen)
+      .findAllByType(Text)
+      .map(node => node.props.children);
+  expect(detailTexts()).toContain('Bác sĩ thú y');
+  expect(detailTexts()).toContain('Hạng 5');
+  expect(detailTexts()).toContain(
+    'Nhân viên hiện chưa cập nhật mô tả giới thiệu.',
+  );
+
+  await press('Quay lại');
+  expect(searchInput().props.value).toBe('Linh');
+  expect(listScreen().findByType(ChipFilterBar).props.value).toBe('Khám thú y');
+
+  await act(async () => searchInput().props.onChangeText('khongco'));
+  await act(async () => searchInput().props.onSubmitEditing());
+  await press('Tất cả');
+  expect(
+    listScreen()
+      .findAllByType(Text)
+      .map(node => node.props.children),
+  ).toContain('Không tìm thấy nhân viên phù hợp');
+  await press('Xóa bộ lọc');
+  expect(searchInput().props.value).toBe('');
+
+  const detailButtons = listScreen().findAll(
+    node =>
+      node.props.accessibilityLabel === 'Xem giới thiệu Linh' &&
+      typeof node.props.onPress === 'function',
+  );
+  expect(detailButtons).toHaveLength(2);
+  await act(async () => detailButtons[0].props.onPress());
+  expect(getPublicById).toHaveBeenLastCalledWith(11);
+  expect(detailTexts()).toContain(
+    'Chuyên chăm sóc Poodle và bé cưng nhút nhát.',
+  );
+
+  await press('Đặt lịch với nhân viên này');
+  expect(tree.root.findAllByType(BookingScreen)).toHaveLength(1);
+});
+
+test('customer can return to the list from an unavailable groomer without losing filters', async () => {
+  mockAuth.user.role = 'customer';
+  mockHomeUsesApi = true;
+  const paused: Groomer = {
+    gid: 33,
+    name: 'An Nhiên',
+    gender: 'Nữ',
+    rank: 3,
+    title: 'Chăm sóc thú cưng',
+    experienceYears: 4,
+    acceptingAppointments: true,
+  };
+  jest.mocked(appointmentApi.home).mockResolvedValue({
+    store: null as any,
+    team: [paused],
+    appointments: [],
+  });
+  jest
+    .spyOn(groomerApi, 'getPublicById')
+    .mockRejectedValue(
+      Object.assign(new Error('Nhân viên tạm ngưng.'), { status: 404 }),
+    );
+  jest.spyOn(groomerApi, 'listPublic').mockResolvedValue([paused]);
+
+  await render();
+  await press('Xem giới thiệu An Nhiên');
+  const detail = tree.root.findByType(GroomerDetailScreen);
+  const texts = detail.findAllByType(Text).map(node => node.props.children);
+  expect(texts).toContain('Nhân viên hiện không khả dụng');
+  expect(
+    detail.findAll(
+      node => node.props.accessibilityLabel === 'Đặt lịch với nhân viên này',
+    ),
+  ).toHaveLength(0);
+
+  await press('Xem danh sách nhân viên');
+  expect(tree.root.findAllByType(GroomerDetailScreen)).toHaveLength(0);
+  const list = () => tree.root.findByType(GroomerListScreen);
+  const search = () => list().findByType(TextInput);
+  await act(async () => search().props.onChangeText('An Nhiên'));
+  await act(async () => search().props.onSubmitEditing());
+  await press('Chăm sóc & làm đẹp');
+
+  await press('Xem giới thiệu An Nhiên');
+  await press('Xem danh sách nhân viên');
+  expect(search().props.value).toBe('An Nhiên');
+  expect(list().findByType(ChipFilterBar).props.value).toBe('Chăm sóc & làm đẹp');
 });

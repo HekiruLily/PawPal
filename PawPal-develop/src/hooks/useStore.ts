@@ -83,7 +83,11 @@ export function useSaveChanges() {
       active.current = false;
     };
   }, [focused]);
-  async function save(task: () => Promise<unknown>, done: () => void) {
+  async function save(
+    task: () => Promise<unknown>,
+    done: () => void,
+    failed?: (reason: unknown) => void,
+  ) {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
@@ -92,7 +96,10 @@ export function useSaveChanges() {
       await task();
       if (active.current) done();
     } catch (e) {
-      if (active.current) setError(errorMessage(e));
+      if (active.current) {
+        if (failed) failed(e);
+        else setError(errorMessage(e));
+      }
     } finally {
       lock.current = false;
       if (active.current) setBusy(false);

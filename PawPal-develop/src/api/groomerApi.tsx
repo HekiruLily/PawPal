@@ -15,11 +15,31 @@ export type Groomer = {
   upcomingAppointmentCount?: number;
   veterinary?: boolean;
 };
+export type PublicGroomerFilters = {
+  q?: string;
+  veterinary?: boolean;
+};
+
+function publicGroomersPath(filters?: PublicGroomerFilters) {
+  const params = new URLSearchParams();
+  const q = filters?.q?.trim();
+  if (q) params.set('q', q);
+  if (filters?.veterinary !== undefined) {
+    params.set('veterinary', String(filters.veterinary));
+  }
+  const query = params.toString();
+  return query
+    ? `/appointment-system/api/groomers?${query}`
+    : '/appointment-system/api/groomers';
+}
+
 export const groomerApi = {
   list: () =>
     backendRequest('/maintain/api/groomers', {}, true) as Promise<Groomer[]>,
-  listPublic: () =>
-    backendRequest('/appointment-system/api/groomers') as Promise<Groomer[]>,
+  listPublic: (filters?: PublicGroomerFilters) =>
+    backendRequest(publicGroomersPath(filters)) as Promise<Groomer[]>,
+  getPublicById: (gid: number) =>
+    backendRequest(`/appointment-system/api/groomers/${gid}`) as Promise<Groomer>,
   search: (keyword: string) =>
     backendRequest(
       `/maintain/api/groomers?q=${encodeURIComponent(keyword)}`,

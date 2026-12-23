@@ -26,8 +26,15 @@ public class GroomerController {
     @Autowired private com.cpt202.appointment_system.Services.CatalogService catalog;
     @Autowired private com.cpt202.appointment_system.Services.SessionService sessions;
     @GetMapping("/api/groomers") @org.springframework.web.bind.annotation.ResponseBody
-    public Result<?> groomers(@RequestParam(required=false) String q, javax.servlet.http.HttpSession session) {
-        sessions.user(session); return Result.success(catalog.publicGroomers(q), "OK");
+    public Result<?> groomers(@RequestParam(required = false) String q,
+            @RequestParam(required = false) Boolean veterinary, javax.servlet.http.HttpSession session) {
+        sessions.user(session); return Result.success(catalog.publicGroomers(q, veterinary), "OK");
+    }
+
+    @GetMapping("/api/groomers/{gid}") @org.springframework.web.bind.annotation.ResponseBody
+    public Result<?> groomer(@org.springframework.web.bind.annotation.PathVariable Integer gid,
+            javax.servlet.http.HttpSession session) {
+        sessions.user(session); return Result.success(catalog.publicGroomer(gid), "OK");
     }
 
 

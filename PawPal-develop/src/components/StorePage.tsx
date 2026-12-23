@@ -7,6 +7,8 @@ import {
   Easing,
   Text,
   Image,
+  Keyboard,
+  KeyboardAvoidingView,
   StyleSheet,
   View,
 } from 'react-native';
@@ -24,14 +26,23 @@ type Props = {
   title: string;
   back: () => void;
   manager?: boolean;
+  scrollToEndOnKeyboard?: boolean;
   state: { loading: boolean; error: string; reload: () => void };
   children: React.ReactNode;
 };
-export function StorePage({ title, back, manager, state, children }: Props) {
+export function StorePage({
+  title,
+  back,
+  manager,
+  scrollToEndOnKeyboard,
+  state,
+  children,
+}: Props) {
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
   const reduced = useReducedMotion();
   const progress = React.useRef(new Animated.Value(0)).current;
+  const scroll = React.useRef<React.ElementRef<typeof Animated.ScrollView>>(null);
   const entered = React.useRef(false);
   React.useLayoutEffect(() => {
     if (!focused || reduced) {
@@ -58,7 +69,9 @@ export function StorePage({ title, back, manager, state, children }: Props) {
   }, [focused, reduced, progress, state.loading]);
   React.useEffect(() => () => progress.stopAnimation(), [progress]);
   return (
-    <View
+    <KeyboardAvoidingView
+      enabled={!!scrollToEndOnKeyboard}
+      behavior="padding"
       style={[
         ui.screen,
         {
@@ -76,6 +89,16 @@ export function StorePage({ title, back, manager, state, children }: Props) {
         left={<IconButton name="arrow-left" label="Quay lại" onPress={back} />}
       />
       <Animated.ScrollView
+        ref={scroll}
+        onLayout={
+          scrollToEndOnKeyboard
+            ? () => {
+                if (Keyboard.isVisible()) {
+                  scroll.current?.scrollToEnd({ animated: true });
+                }
+              }
+            : undefined
+        }
         style={
           reduced
             ? undefined
@@ -104,7 +127,7 @@ export function StorePage({ title, back, manager, state, children }: Props) {
         />
         {!state.loading && !state.error ? children : null}
       </Animated.ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 export function StoreCheckbox({
@@ -153,9 +176,11 @@ export function StorePhoto({ url }: { url?: string }) {
 export function ImagePickerButton({
   upload,
   onPick,
+  disabled,
 }: {
   upload: ReturnType<typeof useImageUpload>;
   onPick: (url: string) => void;
+  disabled?: boolean;
 }) {
   return (
     <View>
@@ -166,6 +191,7 @@ export function ImagePickerButton({
         style={storeStyles.pick}
         title="Chọn ảnh từ thiết bị"
         loading={upload.uploading}
+        disabled={disabled}
         onPress={async () => {
           const url = await upload.selectImage();
           if (url) onPick(url);

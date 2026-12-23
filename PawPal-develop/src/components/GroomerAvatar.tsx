@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Thumbnail } from './Thumbnail';
 import { StyleSheet, Text, View } from 'react-native';
 import type { Groomer } from '../api/groomerApi';
+import { groomerPhotoUrl } from '../utils/groomers';
 import { colors, ui } from '../theme';
 
 type Props = {
@@ -12,9 +13,9 @@ type Props = {
 
 export function GroomerAvatar({ groomer, size, initials }: Props) {
   const [failedUrl, setFailedUrl] = useState('');
-  const uri = groomer.imageURL;
+  const uri = groomerPhotoUrl(groomer.imageURL);
   const shape = { width: size, height: size, borderRadius: size / 2 };
-  if (uri?.startsWith('https://res.cloudinary.com/') && uri !== failedUrl) {
+  if (uri && uri !== failedUrl) {
     return (
       <Thumbnail
         size={180}

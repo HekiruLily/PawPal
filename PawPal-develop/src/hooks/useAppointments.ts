@@ -13,7 +13,10 @@ import { PREVIEW_FRESH_MS, useApiData } from './useApiData';
 
 const invoicePreview = Symbol('invoice');
 
-export function useInvoice(appointment: Appointment | null) {
+export function useInvoice(
+  appointment: Appointment | null,
+  revalidateOnFocus = false,
+) {
   const { user } = useAuth();
   const aid =
     user?.role === 'customer' && appointment?.status === 'completed'
@@ -25,9 +28,13 @@ export function useInvoice(appointment: Appointment | null) {
     null,
     aid ? PREVIEW_FRESH_MS : 0,
     aid ? invoicePreview : false,
+    revalidateOnFocus,
   );
   const bill =
-    aid && !state.loading && !state.error && state.data?.paid === true
+    aid &&
+    (!state.loading || revalidateOnFocus) &&
+    !state.error &&
+    state.data?.paid === true
       ? state.data.invoice
       : undefined;
   const review = bill ? state.data?.review : undefined;

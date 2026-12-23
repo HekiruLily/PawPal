@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuth } from '../context/AuthContext';
 import { BottomTabBar } from '../components/BottomTabBar';
+import { markIntroSeen, readIntroSeen } from '../storage';
 import { ROUTES } from './routes';
 import type {
   RootStackParamList,
@@ -128,23 +129,87 @@ function ManagerTabs() {
 }
 export function AppNavigator() {
   const { user, loading } = useAuth();
-  if (loading) {
+  const [introStatus, setIntroStatus] = useState<
+    'loading' | 'unseen' | 'saving' | 'handled'
+  >('loading');
+  const [hasAuthenticated, setHasAuthenticated] = useState(false);
+  const startedSaving = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    readIntroSeen().then(
+      seen => {
+        if (active) setIntroStatus(seen ? 'handled' : 'unseen');
+      },
+      () => {
+        if (active) setIntroStatus('handled');
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const finishIntro = useCallback(async () => {
+    if (startedSaving.current) return;
+    startedSaving.current = true;
+    setIntroStatus('saving');
+    try {
+      await markIntroSeen();
+    } catch {
+      // The current session can continue even if the local write fails.
+    } finally {
+      setIntroStatus('handled');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user) setHasAuthenticated(true);
+  }, [user]);
+
+  useEffect(() => {
+    if (hasAuthenticated && introStatus === 'unseen') {
+      finishIntro();
+    }
+  }, [hasAuthenticated, introStatus, finishIntro]);
+
+  if (loading || (!user && !hasAuthenticated && introStatus === 'loading')) {
     return (
       <View style={[ui.screen, ui.placeholder]}>
         <ActivityIndicator
           color={colors.button}
-          accessibilityLabel="Đang khôi phục tài khoản"
+          accessibilityLabel="Đang mở PawPal"
         />
       </View>
     );
   }
+  const firstRun =
+    !user &&
+    !hasAuthenticated &&
+    (introStatus === 'unseen' || introStatus === 'saving');
+  const guestStackKey = firstRun ? 'intro' : 'guest';
+  const stackKey = user ? user.uid + ':' + user.role : guestStackKey;
+
   return (
     <Stack.Navigator
-      key={user ? user.uid + ':' + user.role : 'guest'}
+      key={stackKey}
       id="root-stack"
       screenOptions={{ headerShown: false }}
     >
-      {!user ? (
+      {firstRun ? (
+        <Stack.Screen name={ROUTES.FIRST_RUN_INTRO}>
+          {() => {
+            const { OnboardingContent } =
+              require('../screens/OnboardingScreen') as typeof import('../screens/OnboardingScreen');
+            return (
+              <OnboardingContent
+                onFinish={finishIntro}
+                finishing={introStatus === 'saving'}
+              />
+            );
+          }}
+        </Stack.Screen>
+      ) : !user ? (
         <>
           <Stack.Screen
             name={ROUTES.LOGIN}
@@ -272,6 +337,22 @@ export function AppNavigator() {
             <>
               <Stack.Screen name={ROUTES.CUSTOMER} component={CustomerTabs} />
               <Stack.Screen
+                name={ROUTES.GROOMER_LIST}
+                getComponent={() =>
+                  (
+                    require('../screens/GroomerListScreen') as typeof import('../screens/GroomerListScreen')
+                  ).GroomerListScreen
+                }
+              />
+              <Stack.Screen
+                name={ROUTES.GROOMER_DETAIL}
+                getComponent={() =>
+                  (
+                    require('../screens/GroomerDetailScreen') as typeof import('../screens/GroomerDetailScreen')
+                  ).GroomerDetailScreen
+                }
+              />
+              <Stack.Screen
                 name={ROUTES.STORE_DETAIL}
                 getComponent={() =>
                   (
@@ -326,14 +407,16 @@ export function AppNavigator() {
           />
         </>
       )}
-      <Stack.Screen
-        name={ROUTES.INTRO}
-        getComponent={() =>
-          (
-            require('../screens/OnboardingScreen') as typeof import('../screens/OnboardingScreen')
-          ).OnboardingScreen
-        }
-      />
+      {!firstRun && (
+        <Stack.Screen
+          name={ROUTES.INTRO}
+          getComponent={() =>
+            (
+              require('../screens/OnboardingScreen') as typeof import('../screens/OnboardingScreen')
+            ).OnboardingScreen
+          }
+        />
+      )}
     </Stack.Navigator>
   );
 }
