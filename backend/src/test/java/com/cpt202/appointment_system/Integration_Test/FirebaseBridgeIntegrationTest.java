@@ -82,6 +82,25 @@ class FirebaseBridgeIntegrationTest {
         return json.readTree(mvc.perform(post(path).header("Authorization", "Bearer valid").contentType(MediaType.APPLICATION_JSON).content(body()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("data");
     }
+    @Test void editOverlappingOwnWindowAdvancesVersionOnceAndRejectsStaleRetry() throws Exception {
+        String path = "/Appointment/api/appointments";
+        JsonNode created = send(path);
+        String previous = appointments.findAll().get(0).getFirebaseLockKey();
+        String target = path + "/" + created.path("aid").asInt();
+        var draft = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(body());
+        long version = created.get("version").asLong();
+        draft.put("version", version).put("groomerId", created.get("groomerId").asInt());
+        draft.put("startTime", java.time.OffsetDateTime.parse(draft.get("startTime").asText()).plusMinutes(30).toString());
+        mvc.perform(put(target).header("Authorization", "Bearer valid").contentType(MediaType.APPLICATION_JSON).content(draft.toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.version").value((int) version + 1))
+                .andExpect(jsonPath("$.data.totalPrice").value(180000));
+        verify(firebase, org.mockito.Mockito.timeout(2000)).remove(previous);
+        String current = appointments.findAll().get(0).getFirebaseLockKey();
+        assertNotEquals(previous, current);
+        verify(firebase, never()).remove(current);
+        mvc.perform(put(target).header("Authorization", "Bearer valid").contentType(MediaType.APPLICATION_JSON).content(draft.toString()))
+                .andExpect(status().isConflict());
+    }
     @Test void unchangedAccountAvoidsWriteTransactionButRoleAndProfileChangesStayFresh() throws Exception {
         bridge.authenticate("valid");
         var stats = entityManagerFactory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
@@ -113,6 +132,19 @@ class FirebaseBridgeIntegrationTest {
             price = 210000;
             assertEquals(price, send(url).path("quote").path("totalPrice").asInt());
         } finally { stats.setStatisticsEnabled(false); }
+    }
+    @Test void editingPreviewIncludesOwnSlotOnlyForCurrentVersion() throws Exception {
+        JsonNode created = send("/Appointment/api/appointments");
+        var form = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(body());
+        form.put("editingAid", created.get("aid").asInt()).put("version", created.get("version").asLong());
+        String url = "/Appointment/api/availability?date=" + LocalDate.now(ApiViews.ZONE).plusDays(3);
+        JsonNode data = json.readTree(mvc.perform(post(url).header("Authorization", "Bearer valid")
+                .contentType(MediaType.APPLICATION_JSON).content(form.toString()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("data");
+        assertTrue(data.get("slots").findValuesAsText("startTime").contains(created.get("startTime").asText()));
+        form.put("version", created.get("version").asLong() + 1);
+        mvc.perform(post(url).header("Authorization", "Bearer valid").contentType(MediaType.APPLICATION_JSON)
+                .content(form.toString())).andExpect(status().isConflict());
     }
     @Test void firebaseSlotsUseBusyPetKeyWithoutLoadingPetAndCatalog() throws Exception {
         JsonNode created = send("/Appointment/api/appointments");

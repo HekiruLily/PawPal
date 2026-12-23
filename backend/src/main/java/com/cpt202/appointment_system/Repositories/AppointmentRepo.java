@@ -63,6 +63,14 @@ public interface AppointmentRepo extends JpaRepository<Appointment, Integer> {
            "left join fetch a.groomer left join fetch a.serviceType left join fetch a.items where a.aid=?1")
     Appointment withDetails(Integer aid);
 
+    // Time-only edits: lock the appointment and its current pet together, after staff.
+    @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Appointment a join fetch a.pet p join fetch a.user "
+            + "join fetch a.groomer join fetch a.serviceType left join fetch a.items "
+            + "where a.aid=:id and a.user.uid=:uid and a.groomer.gid=:gid and p.firebaseKey=:key")
+    Appointment lockForReschedule(@Param("id") Integer id, @Param("uid") Integer uid,
+            @Param("gid") Integer gid, @Param("key") String key);
+
     @Query(BUSY_SCHEDULE)
     List<com.cpt202.appointment_system.Models.ScheduleEntry> findSchedule(@Param("start") Timestamp start, @Param("end") Timestamp end, @Param("now") Timestamp now);
 

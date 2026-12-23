@@ -23,8 +23,11 @@ public class FirebaseBookingService {
     private final TransactionTemplate reconciliation;
     @org.springframework.beans.factory.annotation.Value("${pawpal.firebase.enabled:false}") private boolean enabled;
     @org.springframework.beans.factory.annotation.Value("${pawpal.firebase.booking-scope:legacy}") private String bookingScope = "legacy";
-    public FirebaseBookingService(FirebaseService firebase, AppointmentRepo appointments,
+    private final org.springframework.core.task.TaskExecutor tasks;
+    public FirebaseBookingService(@org.springframework.beans.factory.annotation.Qualifier("applicationTaskExecutor")
+            org.springframework.core.task.TaskExecutor tasks,FirebaseService firebase, AppointmentRepo appointments,
             org.springframework.transaction.PlatformTransactionManager transactions) {
+        this.tasks = tasks;
         this.firebase = firebase; this.appointments = appointments;
         reconciliation = new TransactionTemplate(transactions);
         reconciliation.setTimeout(15);
@@ -57,6 +60,23 @@ public class FirebaseBookingService {
         if (path == null) return;
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override public void afterCommit() { removeSafely(path); }
+        });
+    }
+    // Only a superseded guard for the SAME pet may be cleaned up off the response path.
+    // The replacement already exists in RTDB and becomes authoritative at SQL commit.
+    public void releaseReplacedGuard(String previous, String replacement) {
+        if (previous == null) return;
+        if (previous.equals(replacement)) return;
+        if (replacement == null || !previous.substring(0, previous.lastIndexOf('/') + 1)
+                .equals(replacement.substring(0, replacement.lastIndexOf('/') + 1))) {
+            releaseAfterCommit(previous);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() {
+                try { tasks.execute(() -> removeSafely(previous)); }
+                catch (java.util.concurrent.RejectedExecutionException full) { removeSafely(previous); }
+            }
         });
     }
     private void removeSafely(String path) {
