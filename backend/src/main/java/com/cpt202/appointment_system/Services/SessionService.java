@@ -38,7 +38,8 @@ public class SessionService {
         }
         Object name = session == null ? null : session.getAttribute("user");
         User user = name instanceof String ? users.findByUsername((String) name) : null;
-        if (user == null || user.getFirebaseUid() != null || !stamp(user).equals(session.getAttribute("credentialStamp"))) {
+        if (user == null || user.getFirebaseUid() != null || Boolean.TRUE.equals(user.getContactOnly())
+                || !stamp(user).equals(session.getAttribute("credentialStamp"))) {
             if (session != null && name != null) session.invalidate();
             throw new ApiException(401, "Vui lòng đăng nhập lại.");
         }

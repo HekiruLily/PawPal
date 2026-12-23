@@ -12,11 +12,13 @@ import { errorMessage } from '../utils/errors';
 export function useAppointments(manager = false, filters?: AppointmentFilters) {
   const { user } = useAuth();
   const key = JSON.stringify(filters || null);
-  const scope = `${user?.uid}:${manager}:${key}`;
+  const account = `${user?.uid}:${manager}`;
+  const scope = `${account}:${key}`;
   const options = useRef(filters);
   options.current = filters;
   const lifecycle = useRef({
     active: false,
+    account: '',
     generation: 0,
     scope: '',
     page: 0,
@@ -95,17 +97,19 @@ export function useAppointments(manager = false, filters?: AppointmentFilters) {
     useCallback(() => {
       const live = lifecycle.current;
       live.active = true;
+      live.account = account;
       live.scope = scope;
       live.page = 0;
       live.loadingMore = false;
       setActionError('');
+      setBusy(running.current);
       load();
       return () => {
         live.active = false;
         live.generation++;
         live.loadingMore = false;
       };
-    }, [scope, load]),
+    }, [account, scope, load]),
   );
   async function change(task: () => Promise<unknown>) {
     const live = lifecycle.current;
@@ -116,9 +120,10 @@ export function useAppointments(manager = false, filters?: AppointmentFilters) {
     setActionError('');
     try {
       await task();
-      if (!live.active || live.scope !== mutationScope) return false;
+      if (!live.active || live.account !== account) return false;
+      const sameScope = live.scope === mutationScope;
       await load();
-      return true;
+      return sameScope;
     } catch (reason) {
       if (live.active && live.scope === mutationScope)
         setActionError(errorMessage(reason));

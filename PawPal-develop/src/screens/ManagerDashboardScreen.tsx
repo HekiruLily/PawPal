@@ -43,6 +43,7 @@ export function ManagerDashboardScreen({
   const data = useManagerStats(period);
   const appointments = useAppointments(true, { view: 'agenda', size: 10 });
   const report = data.data;
+  const petCountUnavailable = report?.petCount === null;
   const today = appointments.items
     .filter(
       item =>
@@ -184,7 +185,20 @@ export function ManagerDashboardScreen({
             ],
             ['Hoàn thành trong kỳ', report?.statusCounts.completed ?? '—'],
             ['Khách hàng', report?.customerCount ?? '—'],
-            ['Thú cưng', report?.petCount ?? '—'],
+            [
+              'Thú cưng',
+              petCountUnavailable ? 'Chưa tải được' : report?.petCount ?? '—',
+              petCountUnavailable && (
+                <ActionButton
+                  title="Thử lại"
+                  accessibilityLabel="Thử lại tổng thú cưng"
+                  variant="text"
+                  size="small"
+                  disabled={data.loading}
+                  onPress={data.reload}
+                />
+              ),
+            ],
           ]}
         />
         <Text style={ui.meta}>Doanh thu tính theo các lịch đã hoàn thành.</Text>

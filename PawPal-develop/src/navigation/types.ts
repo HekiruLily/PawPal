@@ -34,11 +34,16 @@ export type RootStackParamList = {
   ResetPassword: undefined;
   Customer: NavigatorScreenParams<CustomerTabParamList> | undefined;
   Manager: NavigatorScreenParams<ManagerTabParamList> | undefined;
+  GroomerSchedule: { groomerId: number; groomerName: string };
   BookingSuccess: { appointment: Appointment; edited?: boolean };
   Profile: undefined;
   Intro: undefined;
   Notifications: undefined;
   Users: undefined;
+  ManageUserDetail: { uid: number };
+  ManageUserForm: { uid: number } | undefined;
+  ManagePets: undefined;
+  ManagePetDetail: { petKey: string };
   Reports: undefined;
   Feedback: undefined;
 };

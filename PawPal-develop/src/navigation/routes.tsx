@@ -15,8 +15,13 @@ export const ROUTES = {
   APPOINTMENTS: 'Appointments',
   SERVICES: 'Services',
   GROOMERS: 'Groomers',
+  GROOMER_SCHEDULE: 'GroomerSchedule',
   ACCOUNT: 'Account',
   USERS: 'Users',
+  MANAGE_USER_DETAIL: 'ManageUserDetail',
+  MANAGE_USER_FORM: 'ManageUserForm',
+  MANAGE_PETS: 'ManagePets',
+  MANAGE_PET_DETAIL: 'ManagePetDetail',
   REPORTS: 'Reports',
   FEEDBACK: 'Feedback',
 } as const;

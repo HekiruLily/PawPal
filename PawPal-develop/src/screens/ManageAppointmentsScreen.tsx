@@ -2,15 +2,30 @@ import type { ManagerScreenProps } from '../navigation/types';
 import React, { useEffect, useState } from 'react';
 import { Alert, FlatList, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useApiData } from '../hooks/useApiData';
 import { useAppointments } from '../hooks/useAppointments';
 import { useGroomers } from '../hooks/useGroomers';
-import type { Appointment, AppointmentStatus } from '../api/appointmentApi';
-import { effectiveStatus, statusLabels } from '../utils/appointments';
+import {
+  appointmentApi,
+  type Appointment,
+  type AppointmentStatus,
+} from '../api/appointmentApi';
+import {
+  dateLabel,
+  effectiveStatus,
+  statusLabels,
+  timeLabel,
+} from '../utils/appointments';
 import { TopBar } from '../components/TopBar';
 import { SearchBar } from '../components/SearchBar';
 import { FormField } from '../components/FormField';
 import { AppointmentCard } from '../components/AppointmentCard';
+import { AppointmentDateFilter } from '../components/AppointmentDateFilter';
 import { AppointmentDetails } from '../components/AppointmentDetails';
+import {
+  canReschedule,
+  RescheduleAppointmentSheet,
+} from '../components/RescheduleAppointmentSheet';
 import { BottomSheetModal } from '../components/BottomSheetModal';
 import { DataState } from '../components/DataState';
 import { EmptyState } from '../components/EmptyState';
@@ -21,35 +36,64 @@ export function ManageAppointmentsScreen({
   route,
 }: ManagerScreenProps<'Appointments'>) {
   const staff = useGroomers();
+  const capabilities = useApiData(appointmentApi.managerCapabilities);
+  const { pending, today, request } = route.params || {};
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState(
-    route.params?.pending ? 'Chờ xác nhận' : 'Tất cả',
-  );
-  const [today, setToday] = useState(!!route.params?.today);
+  const [filter, setFilter] = useState(pending ? 'Chờ xác nhận' : 'Tất cả');
+  const [day, setDay] = useState(today ? 'today' : '');
+  const [groomerId, setGroomerId] = useState<number>();
+  const [choosingGroomer, setChoosingGroomer] = useState(false);
   const [search, setSearch] = useState('');
   useEffect(() => {
-    const timer = setTimeout(() => setSearch(query.trim()), 300);
+    const keyword = query.trim();
+    if (!keyword) {
+      setSearch('');
+      return;
+    }
+    const timer = setTimeout(() => setSearch(keyword), 300);
     return () => clearTimeout(timer);
   }, [query]);
   const data = useAppointments(true, {
-    view: today ? 'today' : 'all',
+    view: day === 'today' ? 'today' : 'all',
     status: Object.entries(statusLabels).find(
       ([, label]) => label === filter,
     )?.[0] as AppointmentStatus | undefined,
     q: search,
+    date: day && day !== 'today' ? day : undefined,
+    groomerId,
     size: 10,
   });
   const [detail, setDetail] = useState<Appointment | null>(null);
   const [assigning, setAssigning] = useState<Appointment | null>(null);
+  const [rescheduling, setRescheduling] = useState<Appointment | null>(null);
   const [gid, setGid] = useState('');
   useEffect(() => {
-    if (route.params?.pending !== undefined) {
-      setFilter(route.params.pending ? 'Chờ xác nhận' : 'Tất cả');
-      setToday(!!route.params.today);
+    if (pending !== undefined || today !== undefined || request !== undefined) {
+      setFilter(pending ? 'Chờ xác nhận' : 'Tất cả');
+      setDay(today ? 'today' : '');
+      setGroomerId(undefined);
       setQuery('');
       setSearch('');
     }
-  }, [route.params]);
+  }, [pending, today, request]);
+  const staffRows = staff.data || [];
+  const nameCounts = new Map<string, number>();
+  for (const item of staffRows) {
+    const name = item.name.trim().toLocaleLowerCase();
+    nameCounts.set(name, (nameCounts.get(name) || 0) + 1);
+  }
+  const staffOptions = staffRows.map(item => ({
+    id: item.gid,
+    label:
+      (nameCounts.get(item.name.trim().toLocaleLowerCase()) || 0) > 1
+        ? `${item.name} · #${item.gid}`
+        : item.name,
+  }));
+  const staffLabel =
+    groomerId === undefined
+      ? 'Tất cả nhân viên'
+      : staffOptions.find(item => item.id === groomerId)?.label ||
+        `Nhân viên #${groomerId}`;
   const rows = data.items;
   function change(item: Appointment, status: AppointmentStatus) {
     Alert.alert(
@@ -103,6 +147,34 @@ export function ManageAppointmentsScreen({
               onChangeText={setFilter}
               options={['Tất cả', ...Object.values(statusLabels)]}
             />
+            <View style={ui.wrap}>
+              <AppointmentDateFilter
+                date={day === 'today' ? '' : day}
+                onChange={setDay}
+              />
+              <ActionButton
+                title={staffLabel}
+                accessibilityLabel={`Lọc theo nhân viên, ${staffLabel}`}
+                icon="user"
+                variant="secondary"
+                size="small"
+                onPress={() => setChoosingGroomer(true)}
+              />
+            </View>
+            {staff.error ? (
+              <DataState
+                loading={staff.loading}
+                error={`Danh sách nhân viên · ${staff.error}`}
+                onRetry={staff.reload}
+              />
+            ) : null}
+            {capabilities.error ? (
+              <DataState
+                loading={capabilities.loading}
+                error={`Quyền dời lịch · ${capabilities.error}`}
+                onRetry={capabilities.reload}
+              />
+            ) : null}
             <View style={ui.between}>
               <Text style={ui.meta}>
                 Đã tải {data.data ? rows.length : '—'} lịch hẹn
@@ -111,8 +183,8 @@ export function ManageAppointmentsScreen({
                 <Text style={ui.meta}>Hôm nay</Text>
                 <Switch
                   accessibilityLabel="Chỉ lịch hôm nay"
-                  value={today}
-                  onValueChange={setToday}
+                  value={day === 'today'}
+                  onValueChange={value => setDay(value ? 'today' : '')}
                   trackColor={{ true: colors.button }}
                 />
               </View>
@@ -190,17 +262,31 @@ export function ManageAppointmentsScreen({
                   ) : null}
                 </View>
               </AppointmentCard>
-              {future && ['pending', 'confirmed'].includes(status) ? (
-                <ActionButton
-                  title={`Phân công · ${item.groomerName || 'Chọn nhân viên'}`}
-                  variant="secondary"
-                  size="small"
-                  disabled={data.busy}
-                  onPress={() => {
-                    setGid(String(item.groomerId || ''));
-                    setAssigning(item);
-                  }}
-                />
+              {future && (status === 'pending' || status === 'confirmed') ? (
+                <View style={ui.wrap}>
+                  <ActionButton
+                    title={`Phân công · ${
+                      item.groomerName || 'Chọn nhân viên'
+                    }`}
+                    variant="secondary"
+                    size="small"
+                    disabled={data.busy}
+                    onPress={() => {
+                      setGid(String(item.groomerId || ''));
+                      setAssigning(item);
+                    }}
+                  />
+                  {capabilities.data?.managerRescheduleEnabled &&
+                  canReschedule(item) ? (
+                    <ActionButton
+                      title="Dời lịch"
+                      variant="secondary"
+                      size="small"
+                      disabled={data.busy}
+                      onPress={() => setRescheduling(item)}
+                    />
+                  ) : null}
+                </View>
               ) : null}
             </View>
           );
@@ -210,6 +296,58 @@ export function ManageAppointmentsScreen({
         item={data.items.find(item => item.aid === detail?.aid) || null}
         onClose={() => setDetail(null)}
       />
+      <BottomSheetModal
+        title="Lọc theo nhân viên"
+        visible={choosingGroomer}
+        onClose={() => setChoosingGroomer(false)}
+      >
+        <ActionButton
+          title="Tất cả nhân viên"
+          variant={groomerId === undefined ? 'primary' : 'secondary'}
+          onPress={() => {
+            setGroomerId(undefined);
+            setChoosingGroomer(false);
+          }}
+        />
+        <DataState
+          loading={staff.loading}
+          error={staff.error}
+          onRetry={staff.reload}
+        />
+        {staffOptions.map(item => (
+          <ActionButton
+            key={item.id}
+            title={item.label}
+            variant={groomerId === item.id ? 'primary' : 'secondary'}
+            onPress={() => {
+              setGroomerId(item.id);
+              setChoosingGroomer(false);
+            }}
+          />
+        ))}
+      </BottomSheetModal>
+      {rescheduling ? (
+        <RescheduleAppointmentSheet
+          item={rescheduling}
+          onClose={() => setRescheduling(null)}
+          onSaved={item => {
+            setRescheduling(null);
+            data.reload();
+            Alert.alert(
+              'Đã dời lịch',
+              `${dateLabel(item.startTime)} lúc ${timeLabel(item.startTime)}`,
+            );
+          }}
+          onUnavailable={() => {
+            setRescheduling(null);
+            capabilities.reload();
+            Alert.alert(
+              'Không thể dời lịch',
+              'Kiểm tra lại quyền dời lịch của cửa hàng.',
+            );
+          }}
+        />
+      ) : null}
       <BottomSheetModal
         title="Phân công nhân viên"
         visible={!!assigning}
@@ -221,7 +359,7 @@ export function ManageAppointmentsScreen({
           error={staff.error}
           onRetry={staff.reload}
         />
-        {(staff.data || [])
+        {staffRows
           .filter(
             item =>
               item.acceptingAppointments !== false &&

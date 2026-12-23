@@ -11,6 +11,8 @@ export type AppointmentFilters = {
   view?: 'all' | 'upcoming' | 'history' | 'today' | 'agenda';
   status?: AppointmentStatus;
   q?: string;
+  date?: string;
+  groomerId?: number;
   size?: number;
 };
 export type Appointment = {
@@ -80,6 +82,36 @@ export const appointmentApi = {
       {},
       manager,
     ) as Promise<Appointment[]>,
+  managerCapabilities: () =>
+    backendRequest(
+      '/maintain/api/appointments/capabilities',
+      {},
+      true,
+    ) as Promise<{
+      managerRescheduleEnabled: boolean;
+    }>,
+  managerDetail: (aid: number) =>
+    backendRequest(
+      `/maintain/api/appointments/${aid}`,
+      {},
+      true,
+    ) as Promise<Appointment>,
+  rescheduleSlots: (item: Appointment, date: string) =>
+    backendRequest(
+      `/maintain/api/appointments/${
+        item.aid
+      }/reschedule-slots?date=${encodeURIComponent(date)}&version=${
+        item.version
+      }`,
+      {},
+      true,
+    ) as Promise<Slot[]>,
+  reschedule: (item: Appointment, startTime: string) =>
+    backendRequest(
+      `/maintain/api/appointments/${item.aid}/reschedule`,
+      jsonBody('POST', { startTime, version: item.version }),
+      true,
+    ) as Promise<Appointment>,
   quote: (firebasePetId: string, firebaseServiceIds: string[]) =>
     backendRequest(
       '/Appointment/api/quote',

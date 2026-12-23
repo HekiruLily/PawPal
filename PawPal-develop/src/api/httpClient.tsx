@@ -31,7 +31,7 @@ export async function request(path: string, options: any = {}) {
     if (!response.ok)
       throw Object.assign(
         new Error(body?.msg || `Yêu cầu thất bại (${response.status}).`),
-        { status: response.status },
+        { status: response.status, code: body?.code, data: body?.data },
       );
     if (body?.code !== undefined && body.code !== '0')
       throw new Error(body.msg || 'Backend từ chối yêu cầu.');

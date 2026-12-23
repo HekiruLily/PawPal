@@ -5,7 +5,12 @@ import { useGroomers } from '../src/hooks/useGroomers';
 import { useManagerStats } from '../src/hooks/useManagerStats';
 import { useReports } from '../src/hooks/useReports';
 import { groomerApi } from '../src/api/groomerApi';
-import { managerApi, ReportPeriod, ReportSummary } from '../src/api/managerApi';
+import {
+  managerApi,
+  ReportFilter,
+  ReportPeriod,
+  ReportSummary,
+} from '../src/api/managerApi';
 jest.mock('@react-navigation/native', () => ({
   useFocusEffect: (callback: () => void) =>
     require('react').useEffect(callback, [callback]),
@@ -29,21 +34,23 @@ jest.mock('../src/api/groomerApi', () => ({
     setAccepting: jest.fn(),
   },
 }));
+jest.mock('../src/api/backendSession', () => ({}));
 jest.mock('../src/api/managerApi', () => ({
+  ...jest.requireActual('../src/api/managerApi'),
   managerApi: {
     getDashboard: jest.fn(),
     getReportSummary: jest.fn(),
     getReportCsv: jest.fn(),
   },
 }));
-const summary = (revenue: number) =>
-  ({
-    revenue,
-    totalAppointments: 1,
-    statusCounts: {},
-    serviceCounts: {},
-    daily: [],
-  } as ReportSummary);
+const summary = (revenue: number): ReportSummary => ({
+  revenue,
+  totalAppointments: 1,
+  uniqueCustomerCount: 1,
+  statusCounts: {},
+  serviceCounts: {},
+  daily: [],
+});
 let staff: ReturnType<typeof useGroomers>;
 let stats: ReturnType<typeof useManagerStats>;
 let reports: ReturnType<typeof useReports>;
@@ -55,7 +62,7 @@ function Stats({ period = '7' }: { period?: ReportPeriod }) {
   stats = useManagerStats(period);
   return null;
 }
-function Reports({ period = '7' }: { period?: ReportPeriod }) {
+function Reports({ period = '7' }: { period?: ReportFilter }) {
   reports = useReports(period);
   return null;
 }
@@ -152,6 +159,56 @@ test('report CSV loads on demand and cannot display a previous period response',
   expect(reports.preview).toBe(true);
   expect(reports.csv).toBe('all-period-csv');
   await act(() => tree!.unmount());
+});
+test('custom date bounds discard late summary and CSV responses after returning to the same range', async () => {
+  const first = { from: '2026-12-10', to: '2026-12-12' };
+  const second = { from: '2026-12-10', to: '2026-12-13' };
+  let resolveSummary!: (value: ReportSummary) => void;
+  let resolveCsv!: (value: string) => void;
+  (managerApi.getReportSummary as jest.Mock)
+    .mockResolvedValueOnce(summary(100))
+    .mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          resolveSummary = resolve;
+        }),
+    )
+    .mockResolvedValueOnce(summary(300));
+  (managerApi.getReportCsv as jest.Mock)
+    .mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          resolveCsv = resolve;
+        }),
+    )
+    .mockResolvedValueOnce('current-range-csv');
+  let tree!: Renderer.ReactTestRenderer;
+  await act(async () => {
+    tree = Renderer.create(<Reports period={first} />);
+  });
+  let pending!: Promise<void>;
+  await act(() => {
+    pending = reports.exportCsv(false);
+  });
+  await act(async () => tree.update(<Reports period={second} />));
+  await act(async () => tree.update(<Reports period={{ ...first }} />));
+  await act(async () => {
+    resolveSummary(summary(200));
+    resolveCsv('old-range-csv');
+    await pending;
+  });
+  expect(jest.mocked(managerApi.getReportSummary).mock.calls).toEqual([
+    [first],
+    [second],
+    [first],
+  ]);
+  expect(reports.data?.revenue).toBe(300);
+  expect(reports.preview).toBe(false);
+  expect(reports.csv).toBe('');
+  await act(async () => reports.exportCsv(false));
+  expect(managerApi.getReportCsv).toHaveBeenLastCalledWith(first);
+  expect(reports.csv).toBe('current-range-csv');
+  await act(() => tree.unmount());
 });
 test('a CSV pending across logout or role revocation never opens native sharing', async () => {
   let resolveOld: (value: string) => void;

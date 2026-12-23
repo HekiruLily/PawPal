@@ -1,13 +1,19 @@
 package com.cpt202.appointment_system.Controllers;
 
 import com.cpt202.appointment_system.intercepter.AuthenticationInterceptor.ManagerOnly;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.*;
+import com.cpt202.appointment_system.Common.ApiException;
 import com.cpt202.appointment_system.Common.Result;
 import com.cpt202.appointment_system.Models.*;
-import com.cpt202.appointment_system.Services.UserService;
+import com.cpt202.appointment_system.Services.ManagerCustomerService;
+import com.cpt202.appointment_system.Services.ManagerPetService;
+import com.fasterxml.jackson.databind.JsonNode;
 
 @RestController
 @RequestMapping("/maintain")
@@ -17,7 +23,28 @@ public class ManagerController {
     @Autowired private com.cpt202.appointment_system.Services.CatalogService catalog;
     @Autowired private com.cpt202.appointment_system.Services.BookingService booking;
     @Autowired private com.cpt202.appointment_system.Services.ReportService reports;
-    @Autowired private UserService userService;
+    @Autowired private ManagerCustomerService customers;
+    @Autowired private ManagerPetService managerPets;
+
+    @GetMapping("/api/pets")
+    public Result<?> pets(@RequestParam(required = false) String q, @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size, javax.servlet.http.HttpSession session) {
+        sessions.manager(session);
+        return Result.success(managerPets.list(q, page, size), "OK");
+    }
+
+    @GetMapping("/api/pets/{petKey}")
+    public Result<?> pet(@PathVariable String petKey, javax.servlet.http.HttpSession session) {
+        sessions.manager(session);
+        return Result.success(managerPets.detail(petKey), "OK");
+    }
+
+    @PutMapping("/api/pets/{petKey}")
+    public Result<?> updatePet(@PathVariable String petKey, @RequestBody JsonNode body,
+            javax.servlet.http.HttpSession session) {
+        sessions.manager(session);
+        return Result.success(managerPets.update(petKey, ManagerPetForm.fromJson(body)), "Đã lưu hồ sơ thú cưng.");
+    }
 
     @GetMapping("/api/services")
     public Result<?> services(@RequestParam(required=false) String q, javax.servlet.http.HttpSession session) {
@@ -50,8 +77,15 @@ public class ManagerController {
     @GetMapping("/api/appointments")
     public Result<?> appointments(@RequestParam(required=false) String status, @RequestParam(required=false) String q,
             @RequestParam(required=false) Integer page, @RequestParam(required=false) Integer size,
-            @RequestParam(defaultValue="all") String view, javax.servlet.http.HttpSession session) {
-        return Result.success(booking.list(sessions.manager(session), true, status, q, page, size, view), "OK");
+            @RequestParam(defaultValue="all") String view,
+            @RequestParam(required=false) @DateTimeFormat(pattern="uuuu-MM-dd") LocalDate date,
+            @RequestParam(required=false) Integer groomerId, javax.servlet.http.HttpSession session) {
+        return Result.success(booking.list(sessions.manager(session), true, status, q, page, size, view, date, groomerId), "OK");
+    }
+    @GetMapping("/api/appointments/capabilities")
+    public Result<?> appointmentCapabilities(javax.servlet.http.HttpSession session) {
+        sessions.manager(session);
+        return Result.success(Map.of("managerRescheduleEnabled", booking.managerRescheduleEnabled()), "OK");
     }
     @GetMapping("/api/appointments/{aid}")
     public Result<?> appointment(@org.springframework.web.bind.annotation.PathVariable Integer aid, javax.servlet.http.HttpSession session) {
@@ -66,30 +100,93 @@ public class ManagerController {
         Integer gid = input.getGroomerId(); com.cpt202.appointment_system.Common.ApiException.require(gid != null, "Chọn nhân viên.");
         return Result.success(booking.transition(sessions.manager(session), aid, null, gid, input.getVersion()), "OK");
     }
+    @GetMapping("/api/appointments/{aid}/reschedule-slots")
+    public Result<?> rescheduleSlots(@PathVariable Integer aid,
+            @RequestParam @DateTimeFormat(pattern="uuuu-MM-dd") LocalDate date,
+            @RequestParam Long version, javax.servlet.http.HttpSession session) {
+        return Result.success(booking.rescheduleSlots(sessions.manager(session), aid, date, version), "OK");
+    }
+    @PostMapping("/api/appointments/{aid}/reschedule")
+    public Result<?> reschedule(@PathVariable Integer aid, @RequestBody AppointmentRescheduleForm input,
+            javax.servlet.http.HttpSession session) {
+        return Result.success(booking.reschedule(sessions.manager(session), aid, input), "Đã dời lịch hẹn.");
+    }
     @GetMapping("/api/reports")
     public Result<?> report(@RequestParam(defaultValue="7") String period,
             @RequestParam(defaultValue="false") boolean summary,
-            @RequestParam(required=false) @org.springframework.format.annotation.DateTimeFormat(iso=org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate from,
-            @RequestParam(required=false) @org.springframework.format.annotation.DateTimeFormat(iso=org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate to,
+            @RequestParam(required=false) String from, @RequestParam(required=false) String to,
             javax.servlet.http.HttpSession session) {
-        sessions.manager(session); return Result.success(reports.report(period, from, to, summary), "OK");
+        sessions.manager(session);
+        return Result.success(reports.report(period, reportDate(from), reportDate(to), summary), "OK");
     }
     @GetMapping(value="/api/reports.csv", produces="text/csv;charset=UTF-8")
     public org.springframework.http.ResponseEntity<String> csv(@RequestParam(defaultValue="7") String period,
-            @RequestParam(required=false) @org.springframework.format.annotation.DateTimeFormat(iso=org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate from,
-            @RequestParam(required=false) @org.springframework.format.annotation.DateTimeFormat(iso=org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate to,
+            @RequestParam(required=false) String from, @RequestParam(required=false) String to,
             javax.servlet.http.HttpSession session) {
-        sessions.manager(session); return org.springframework.http.ResponseEntity.ok().header("Content-Disposition", "attachment; filename=pawpal-report.csv").body(reports.csv(period, from, to));
+        sessions.manager(session);
+        return org.springframework.http.ResponseEntity.ok().header("Content-Disposition", "attachment; filename=pawpal-report.csv")
+                .body(reports.csv(period, reportDate(from), reportDate(to)));
+    }
+
+    private static LocalDate reportDate(String value) {
+        if (value == null) return null;
+        String message = "Ngày báo cáo phải có định dạng YYYY-MM-DD và là ngày hợp lệ.";
+        ApiException.require(value.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}") && !value.startsWith("0000"), message);
+        try {
+            return LocalDate.parse(value);
+        } catch (DateTimeParseException error) {
+            throw new ApiException(400, message);
+        }
     }
     @GetMapping("/api/dashboard")
     public Result<?> dashboard(@RequestParam(defaultValue="7") String period, @RequestParam(defaultValue="false") boolean summary, javax.servlet.http.HttpSession session) {
-        sessions.manager(session); return Result.success(reports.dashboard(period, summary), "OK");
+        sessions.manager(session);
+        Map<String, Object> result = reports.dashboard(period, summary);
+        result.put("petCount", managerPets.countActivePets());
+        return Result.success(result, "OK");
     }
     @GetMapping("/api/users")
-    public Result<?> users(@RequestParam(required=false) String q, javax.servlet.http.HttpSession session) {
+    public Result<?> users(@RequestParam(required=false) String q, @RequestParam(defaultValue="false") boolean archived,
+                           javax.servlet.http.HttpSession session) {
         sessions.manager(session);
-        java.util.List<User> all = q == null || q.isBlank() ? userService.listAllCustomers_M() : userService.searchCustomerByName_M(q);
-        return Result.success(all.stream().filter(u -> Integer.valueOf(0).equals(u.getType())).map(com.cpt202.appointment_system.Common.ApiViews::user).collect(java.util.stream.Collectors.toList()), "OK");
+        return Result.success(customers.list(q, archived), "OK");
+    }
+
+    @GetMapping("/api/users/{uid}")
+    public Result<?> user(@PathVariable int uid, javax.servlet.http.HttpSession session) {
+        sessions.manager(session);
+        return Result.success(customers.detail(uid), "OK");
+    }
+
+    @GetMapping("/api/users/{uid}/pets")
+    public Result<?> userPets(@PathVariable int uid, javax.servlet.http.HttpSession session) {
+        sessions.manager(session);
+        return Result.success(customers.pets(uid), "OK");
+    }
+
+    @GetMapping("/api/users/{uid}/appointments")
+    public Result<?> userAppointments(@PathVariable int uid, @RequestParam(defaultValue="0") int page,
+                                      @RequestParam(defaultValue="20") int size, javax.servlet.http.HttpSession session) {
+        sessions.manager(session);
+        return Result.success(customers.history(uid, page, size), "OK");
+    }
+
+    @PostMapping("/api/users")
+    public Result<?> createUser(@RequestBody JsonNode body, javax.servlet.http.HttpSession session) {
+        User manager = sessions.manager(session);
+        return Result.success(customers.create(manager, ManagerCustomerForm.parse(body, true)), "Đã thêm khách hàng.");
+    }
+
+    @PutMapping("/api/users/{uid}")
+    public Result<?> updateUser(@PathVariable int uid, @RequestBody JsonNode body, javax.servlet.http.HttpSession session) {
+        sessions.manager(session);
+        return Result.success(customers.update(uid, ManagerCustomerForm.parse(body, false)), "Đã lưu hồ sơ khách hàng.");
+    }
+
+    @DeleteMapping("/api/users/{uid}")
+    public Result<?> archiveUser(@PathVariable int uid, javax.servlet.http.HttpSession session) {
+        customers.archive(uid, sessions.manager(session));
+        return Result.success();
     }
 
 

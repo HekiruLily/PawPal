@@ -11,6 +11,9 @@ export const statusLabels = {
 export function storeDate(value = new Date()) {
   return new Date(value.getTime() + 7 * 3600000).toISOString().slice(0, 10);
 }
+export function calendarDateLabel(date: string) {
+  return date.split('-').reverse().join('/');
+}
 export function validBookingDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = new Date(`${value}T00:00:00Z`);

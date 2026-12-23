@@ -106,8 +106,21 @@ public class FirebaseService {
             8, 8, 0L, java.util.concurrent.TimeUnit.MILLISECONDS, new java.util.concurrent.ArrayBlockingQueue<>(128),
             new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
     public Map<String, JsonNode> readMany(Collection<String> paths) {
-        Map<String, java.util.concurrent.Future<JsonNode>> pending = new LinkedHashMap<>();
         long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(readTimeoutMs);
+        return readMany(paths, deadline);
+    }
+    public Map<String, JsonNode> readInBatches(Collection<String> paths) {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(readTimeoutMs);
+        List<String> names = new ArrayList<>(new LinkedHashSet<>(paths));
+        Map<String, JsonNode> result = new LinkedHashMap<>();
+        int batchSize = 16;
+        for (int start = 0; start < names.size(); start += batchSize) {
+            result.putAll(readMany(names.subList(start, Math.min(start + batchSize, names.size())), deadline));
+        }
+        return result;
+    }
+    private Map<String, JsonNode> readMany(Collection<String> paths, long deadline) {
+        Map<String, java.util.concurrent.Future<JsonNode>> pending = new LinkedHashMap<>();
         boolean complete = false;
         try {
             for (String path : new LinkedHashSet<>(paths)) pending.put(path, readers.submit(() -> read(path)));
@@ -134,9 +147,23 @@ public class FirebaseService {
     public JsonNode read(String path) { return exchange("GET", path, null); }
     public void write(String path, Object value) { exchange("PUT", path, value); }
     public void remove(String path) { exchange("DELETE", path, null); }
+    private static final java.util.regex.Pattern KEY = java.util.regex.Pattern.compile("[A-Za-z0-9_-]{1,128}");
+    static boolean validKey(String value) { return value != null && KEY.matcher(value).matches(); }
     public static String key(String value) {
-        if (value == null || !value.matches("[A-Za-z0-9_-]{1,128}")) throw new ApiException(400, "Mã Firebase không hợp lệ.");
+        if (!validKey(value)) throw new ApiException(400, "Mã Firebase không hợp lệ.");
         return value;
+    }
+    public record VersionedValue(JsonNode data, String etag) {}
+    public VersionedValue readVersioned(String path) {
+        HttpResponse<String> response = send("GET", path, null, "X-Firebase-ETag", "true");
+        JsonNode data = parse(response);
+        if (data == null || data.isNull()) return new VersionedValue(data, null);
+        String etag = response.headers().firstValue("ETag")
+                .orElseThrow(() -> new ApiException(503, "Chưa lấy được phiên bản hồ sơ Firebase."));
+        return new VersionedValue(data, etag);
+    }
+    public boolean writeIfCurrent(String path, Object value, String etag) {
+        return send("PUT", path, value, "if-match", etag).statusCode() == 200;
     }
     // Compare-and-set on a single server-only key, shared by all machines using this SQL scope.
     public boolean claimReconciliation(String scope, long intervalMs) {

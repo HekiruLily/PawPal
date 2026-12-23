@@ -17,7 +17,9 @@ public class ApiExceptionHandler {
     }
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<Result<?>> business(ApiException e) {
-        return ResponseEntity.status(e.getStatus()).body(Result.error(String.valueOf(e.getStatus()), e.getMessage()));
+        Result<Object> error = new Result<>(e.getCode(), e.getMessage());
+        error.setData(e.getData());
+        return ResponseEntity.status(e.getStatus()).body(error);
     }
     @ExceptionHandler({DataIntegrityViolationException.class, ConcurrencyFailureException.class})
     public ResponseEntity<Result<?>> conflict(RuntimeException e) {

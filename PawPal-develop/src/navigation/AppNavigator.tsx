@@ -10,6 +10,8 @@ import { PetListScreen } from '../screens/PetListScreen';
 import { ServiceListScreen } from '../screens/ServiceListScreen';
 import { ManageServicesScreen } from '../screens/ManageServicesScreen';
 import { ManagerAccountScreen } from '../screens/ManagerAccountScreen';
+import { ManagePetsScreen } from '../screens/ManagePetsScreen';
+import { ManagePetDetailScreen } from '../screens/ManagePetDetailScreen';
 import { HomeScreen } from '../screens/HomeScreen';
 import { BookingScreen } from '../screens/BookingScreen';
 import { BookingSuccessScreen } from '../screens/BookingSuccessScreen';
@@ -17,11 +19,14 @@ import { AppointmentListScreen } from '../screens/AppointmentListScreen';
 import { ManageAppointmentsScreen } from '../screens/ManageAppointmentsScreen';
 import { ManagerDashboardScreen } from '../screens/ManagerDashboardScreen';
 import { ManageGroomersScreen } from '../screens/ManageGroomersScreen';
+import { GroomerScheduleScreen } from '../screens/GroomerScheduleScreen';
 import { ReportsScreen } from '../screens/ReportsScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
 import { OnboardingScreen } from '../screens/OnboardingScreen';
 import { NotificationsScreen } from '../screens/NotificationsScreen';
 import { ManageUsersScreen } from '../screens/ManageUsersScreen';
+import { ManageUserDetailScreen } from '../screens/ManageUserDetailScreen';
+import { ManageUserFormScreen } from '../screens/ManageUserFormScreen';
 import { FeedbackScreen } from '../screens/FeedbackScreen';
 import { BottomTabBar } from '../components/BottomTabBar';
 import { ROUTES } from './routes';
@@ -129,8 +134,16 @@ export function AppNavigator() {
           {user.role === 'manager' ? (
             <>
               <Stack.Screen name={ROUTES.MANAGER} component={ManagerTabs} />
+              <Stack.Screen
+                name={ROUTES.GROOMER_SCHEDULE}
+                component={GroomerScheduleScreen}
+              />
               <Stack.Screen name={ROUTES.REPORTS} component={ReportsScreen} />
               <Stack.Screen name={ROUTES.USERS} component={ManageUsersScreen} />
+              <Stack.Screen name={ROUTES.MANAGE_USER_DETAIL} component={ManageUserDetailScreen} />
+              <Stack.Screen name={ROUTES.MANAGE_USER_FORM} component={ManageUserFormScreen} />
+              <Stack.Screen name={ROUTES.MANAGE_PETS} component={ManagePetsScreen} />
+              <Stack.Screen name={ROUTES.MANAGE_PET_DETAIL} component={ManagePetDetailScreen} />
               <Stack.Screen name={ROUTES.FEEDBACK} component={FeedbackScreen} />
             </>
           ) : (

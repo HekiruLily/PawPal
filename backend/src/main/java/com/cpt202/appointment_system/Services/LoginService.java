@@ -31,7 +31,7 @@ public class LoginService {
                 || password.getBytes(StandardCharsets.UTF_8).length > 72) return rejected;
         User u = userRepository.lockByUsername(identifier.trim()).orElse(null);
         if (u == null) u = userRepository.lockByEmail(identifier.trim().toLowerCase()).orElse(null);
-        if (u == null || u.getFirebaseUid() != null) return rejected;
+        if (u == null || u.getFirebaseUid() != null || Boolean.TRUE.equals(u.getContactOnly())) return rejected;
         if (u.getLockedUntil() != null && u.getLockedUntil().isAfter(Instant.now())) return new Authentication(3, null);
         if (u.getLockedUntil() != null) { u.setLockedUntil(null); u.setFailedLoginAttempts(0); }
         String stored = u.getPassword();
@@ -47,7 +47,8 @@ public class LoginService {
     }
     public User findAccount(String identifier) {
         User u = userRepository.findByUsername(identifier.trim());
-        return u == null ? userRepository.findByEmail(identifier.trim().toLowerCase()).orElse(null) : u;
+        if (u == null) u = userRepository.findByEmail(identifier.trim().toLowerCase()).orElse(null);
+        return u == null || Boolean.TRUE.equals(u.getContactOnly()) ? null : u;
     }
     @Transactional
     public int registerUser(User user) {
