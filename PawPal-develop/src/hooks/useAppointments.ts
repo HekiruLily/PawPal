@@ -8,6 +8,36 @@ import {
   AppointmentFilters,
 } from '../api/appointmentApi';
 import { errorMessage } from '../utils/errors';
+import { effectiveStatus } from '../utils/appointments';
+import { useApiData } from './useApiData';
+
+export function useInvoice(appointment: Appointment | null) {
+  const { user } = useAuth();
+  const aid =
+    user?.role === 'customer' && appointment?.status === 'completed'
+      ? appointment.aid
+      : undefined;
+  const state = useApiData(
+    () => (aid ? appointmentApi.invoice(aid) : Promise.resolve(null)),
+    String(aid),
+  );
+  const bill =
+    aid && !state.loading && !state.error && state.data?.paid === true
+      ? state.data.invoice
+      : undefined;
+  const review = bill ? state.data?.review : undefined;
+  const canReview =
+    !!bill &&
+    (bill.method === 'cash' || bill.method === 'transfer') &&
+    !review &&
+    state.data?.canReview === true;
+  const reviewLabel = review
+    ? 'Xem đánh giá'
+    : canReview
+    ? 'Đánh giá dịch vụ'
+    : '';
+  return { ...state, bill, review, canReview, reviewLabel };
+}
 
 export function useAppointments(manager = false, filters?: AppointmentFilters) {
   const { user } = useAuth();
@@ -31,11 +61,11 @@ export function useAppointments(manager = false, filters?: AppointmentFilters) {
     moreError: '',
     hasMore: false,
   });
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<Set<number>>(new Set());
   const [actionError, setActionError] = useState('');
-  const running = useRef(false);
+  const running = useRef(new Set<number>());
   const load = useCallback(
-    async (more = false) => {
+    async (more = false, background = false) => {
       const live = lifecycle.current;
       if (!live.active || (more && live.loadingMore)) return;
       const generation = more ? live.generation : ++live.generation;
@@ -51,7 +81,7 @@ export function useAppointments(manager = false, filters?: AppointmentFilters) {
         ...previous,
         scope: currentScope,
         ...(previous.scope === currentScope ? {} : { items: null }),
-        loading: !more,
+        loading: !more && !background,
         loadingMore: more,
         error: more ? previous.error : '',
         moreError: '',
@@ -83,7 +113,10 @@ export function useAppointments(manager = false, filters?: AppointmentFilters) {
             loadingMore: false,
             ...(more
               ? { moreError: errorMessage(reason) }
-              : { items: null, error: errorMessage(reason) }),
+              : {
+                  items: background ? previous.items : null,
+                  error: errorMessage(reason),
+                }),
           }));
       } finally {
         if (current()) live.loadingMore = false;
@@ -98,6 +131,8 @@ export function useAppointments(manager = false, filters?: AppointmentFilters) {
       live.scope = scope;
       live.page = 0;
       live.loadingMore = false;
+      running.current = new Set();
+      setPending(new Set());
       setActionError('');
       load();
       return () => {
@@ -107,25 +142,57 @@ export function useAppointments(manager = false, filters?: AppointmentFilters) {
       };
     }, [scope, load]),
   );
-  async function change(task: () => Promise<unknown>) {
+  async function change(item: Appointment, task: () => Promise<Appointment>) {
     const live = lifecycle.current;
-    if (running.current || !live.active) return false;
-    const mutationScope = live.scope;
-    running.current = true;
-    setBusy(true);
+    const operations = running.current;
+    if (!live.active || scope !== live.scope || operations.has(item.aid))
+      return false;
+    operations.add(item.aid);
+    setPending(new Set(operations));
     setActionError('');
+    const current = () => live.active && running.current === operations;
     try {
-      await task();
-      if (!live.active || live.scope !== mutationScope) return false;
-      await load();
+      const updated = await task();
+      if (!current()) return false;
+      if (!updated || updated.aid !== item.aid) {
+        await load();
+        return true;
+      }
+      // Ignore list requests started before this commit. Only use server-confirmed fields.
+      const refreshing = live.loadingMore;
+      live.generation++;
+      live.loadingMore = false;
+      const status = effectiveStatus(updated);
+      const removed =
+        !!(filters?.status && filters.status !== status) ||
+        (filters?.view === 'upcoming' &&
+          status !== 'pending' &&
+          status !== 'confirmed');
+      setState(previous => ({
+        ...previous,
+        loading: false,
+        loadingMore: false,
+        items:
+          previous.items?.flatMap(row =>
+            row.aid !== updated.aid || row.version > updated.version
+              ? [row]
+              : removed
+              ? []
+              : [updated],
+          ) ?? null,
+      }));
+      // A removal shifts page boundaries. Refill without blocking the action.
+      if ((removed && state.hasMore) || refreshing) load(false, true);
       return true;
     } catch (reason) {
-      if (live.active && live.scope === mutationScope)
+      if (current()) {
         setActionError(errorMessage(reason));
+        if ((reason as { status?: number })?.status === 409) load(false, true);
+      }
       return false;
     } finally {
-      running.current = false;
-      if (live.active) setBusy(false);
+      operations.delete(item.aid);
+      if (current()) setPending(new Set(operations));
     }
   }
   const visible = state.scope === scope;
@@ -142,12 +209,21 @@ export function useAppointments(manager = false, filters?: AppointmentFilters) {
       if (visible && state.hasMore && !state.loading && !state.error)
         return load(true);
     },
-    busy,
+    busy: pending.size > 0,
+    isBusy: (aid?: number) => aid !== undefined && pending.has(aid),
     actionError,
-    cancel: (item: Appointment) => change(() => appointmentApi.cancel(item)),
-    status: (item: Appointment, status: AppointmentStatus, gid?: number) =>
-      change(() => appointmentApi.status(item, status, gid)),
+    cancel: (item: Appointment) =>
+      change(item, () => appointmentApi.cancel(item)),
+    status: (
+      item: Appointment,
+      status: AppointmentStatus,
+      gid?: number,
+      paymentMethod?: 'cash' | 'transfer',
+    ) =>
+      change(item, () =>
+        appointmentApi.status(item, status, gid, paymentMethod),
+      ),
     assign: (item: Appointment, gid: number) =>
-      change(() => appointmentApi.assign(item, gid)),
+      change(item, () => appointmentApi.assign(item, gid)),
   };
 }

@@ -12,13 +12,35 @@ let result: ReturnType<typeof useApiData<string>>;
 function Probe({
   load,
   period,
+  freshForMs = 0,
 }: {
   load: () => Promise<string>;
   period: string;
+  freshForMs?: number;
 }) {
-  result = useApiData(load, period);
+  result = useApiData(load, period, null, freshForMs);
   return null;
 }
+test('fresh data survives refocus but manual retry and scope changes always reload', async () => {
+  const load = jest.fn(async () => 'staff');
+  let tree: Renderer.ReactTestRenderer;
+  const view = (period: string, ms: number) => (
+    <Probe load={load} period={period} freshForMs={ms} />
+  );
+  await act(async () => {
+    tree = Renderer.create(view('public', 30000));
+  });
+  await act(async () => tree!.update(view('public', 29999)));
+  expect(load).toHaveBeenCalledTimes(1);
+  await act(() => result.reload());
+  expect(load).toHaveBeenCalledTimes(2);
+  await act(async () => tree!.update(view('other', 30000)));
+  expect(load).toHaveBeenCalledTimes(3);
+  await act(async () => tree!.update(view('other', 0)));
+  expect(load).toHaveBeenCalledTimes(4);
+  await act(() => tree!.unmount());
+});
+
 test('changing report filters discards late results and never updates after unmount', async () => {
   let finishOld: (data: string) => void;
   const old = () =>

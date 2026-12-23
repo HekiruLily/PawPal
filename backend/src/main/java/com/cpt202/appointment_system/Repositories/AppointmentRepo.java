@@ -32,6 +32,9 @@ public interface AppointmentRepo extends JpaRepository<Appointment, Integer> {
     String BUSY_SCHEDULE = "select new com.cpt202.appointment_system.Models.ScheduleEntry(a.aid, a.pet.pid, a.pet.firebaseKey, a.groomer.gid, a.startTime, a.finishTime, a.status) "
             + BUSY_WINDOW + " order by a.aid";
     interface StaffVisit {
+        boolean getStoreActive();
+        String getDayHours();
+        java.time.LocalDate getClosedOn();
         Groomer getStaff();
         Integer getAid();
         Integer getPetId();
@@ -42,12 +45,15 @@ public interface AppointmentRepo extends JpaRepository<Appointment, Integer> {
     }
 
     // Keep idle staff and visits of unavailable staff (a pet can still be busy there).
-    @Query("select g as staff, a.aid as aid, p.pid as petId, p.firebaseKey as petKey, " +
+    @Query("select s.active as storeActive, value(h) as dayHours, key(c) as closedOn, " +
+           "g as staff, a.aid as aid, p.pid as petId, p.firebaseKey as petKey, " +
            "a.startTime as startTime, a.finishTime as finishTime, a.status as status " +
-           "from Groomer g left join Appointment a on a.groomer=g and a.startTime < ?2 and a.finishTime > ?1 " +
+           "from Store s left join s.hours h with key(h)=?4 left join s.closures c with key(c)=?5 " +
+           "left join Groomer g on g.gid is not null " +
+           "left join Appointment a on a.groomer=g and a.startTime < ?2 and a.finishTime > ?1 " +
            "and (lower(a.status) in ('confirmed','accepted') or lower(coalesce(a.status,'pending'))='pending' and a.startTime > ?3) " +
-           "left join a.pet p order by g.gid, a.aid")
-    List<StaffVisit> staffVisits(Timestamp start, Timestamp end, Timestamp now);
+           "left join a.pet p where s.id=1 order by g.gid, a.aid")
+    List<StaffVisit> staffVisits(Timestamp start, Timestamp end, Timestamp now, int weekday, java.time.LocalDate date);
 
     @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select a.aid from Appointment a where a.aid=?1")

@@ -26,8 +26,8 @@ public class BookingDataSourceConfig {
 
     @Bean(destroyMethod = "close")
     public BookingPools dataSource(DataSourceProperties properties, Environment environment) {
-        // Avoid a network ping on every checkout during a short burst of online requests.
-        System.getProperties().putIfAbsent("com.zaxxer.hikari.aliveBypassWindowMs", "8000");
+        // Validate idle connections in the background instead of serial pings on each burst.
+        System.getProperties().putIfAbsent("com.zaxxer.hikari.aliveBypassWindowMs", "30000");
         HikariDataSource general = pool(properties, environment);
         int limit = general.getMaximumPoolSize();
         HikariDataSource writes = general;
@@ -57,6 +57,7 @@ public class BookingDataSourceConfig {
 
     private HikariDataSource pool(DataSourceProperties properties, Environment env) {
         HikariDataSource pool = properties.initializeDataSourceBuilder().type(HikariDataSource.class).build();
+        pool.setKeepaliveTime(30000);
         Binder.get(env).bind("spring.datasource.hikari", Bindable.ofInstance(pool));
         return pool;
     }

@@ -53,25 +53,41 @@ public class BookingService {
     }
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public Map<String, Object> availability(User user, LocalDate date, BookingForm form) {
-        FirebaseBridgeService.Selection prepared = firebase.prepare(user, form);
-        Map<String, Object> price = prepared == null ? quote(user, form) : totals(pricedItems(firebase.preview(form, prepared)));
-        List<Map<String, Object>> times = previewSlots(user, date, form, prepared);
-        return Map.of("quote", price, "slots", times);
+        Preview preview = preparePreview(user, date, form);
+        Map<String, Object> price = preview.selection() == null ? quote(user, form)
+                : totals(pricedItems(firebase.preview(form, preview.selection())));
+        return Map.of("quote", price, "slots", previewSlots(user, date, form, preview));
     }
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public List<Map<String, Object>> slots(User user, LocalDate date, BookingForm form) {
-        FirebaseBridgeService.Selection prepared = firebase.prepare(user, form);
-        return previewSlots(user, date, form, prepared);
+        return previewSlots(user, date, form, preparePreview(user, date, form));
     }
 
-    private List<Map<String, Object>> previewSlots(User user, LocalDate date, BookingForm form, FirebaseBridgeService.Selection prepared) {
-        // New Firebase bookings only need a preview. All constraints are checked again under
-        // locks on submit. Keep the read transaction for edits and SQL-owned selections.
-        if (prepared != null && form.getEditingAid() == null) return slots(user, date, form, prepared);
-        return reads.execute(status -> slots(user, date, form, prepared));
+    private record Preview(FirebaseBridgeService.Selection selection, List<AppointmentRepo.StaffVisit> visits) {}
+
+    private List<AppointmentRepo.StaffVisit> schedule(LocalDate date) {
+        return appointments.staffVisits(Timestamp.from(date.atStartOfDay(ApiViews.ZONE).toInstant()),
+                Timestamp.from(date.plusDays(1).atStartOfDay(ApiViews.ZONE).toInstant()), Timestamp.from(Instant.now()),
+                date.getDayOfWeek().getValue(), date);
     }
-    private List<Map<String, Object>> slots(User user, LocalDate date, BookingForm form, FirebaseBridgeService.Selection prepared) {
+
+    private Preview preparePreview(User user, LocalDate date, BookingForm form) {
         require(date != null && !date.isBefore(LocalDate.now(ApiViews.ZONE)), "Ngày phải từ hôm nay trở đi.");
+        if (user.getFirebaseUid() == null || form.getEditingAid() != null)
+            return new Preview(firebase.prepare(user, form), null);
+        // One fresh SQL snapshot on the request thread while RTDB loads the pet and prices.
+        // This is a preview only. Submit still validates under the store, staff and pet locks.
+        List<AppointmentRepo.StaffVisit> visits = new ArrayList<>();
+        var selection = firebase.prepare(user, form, () -> visits.addAll(schedule(date)));
+        return new Preview(selection, visits);
+    }
+
+    private List<Map<String, Object>> previewSlots(User user, LocalDate date, BookingForm form, Preview preview) {
+        if (preview.visits() != null) return slots(user, date, form, preview);
+        return reads.execute(status -> slots(user, date, form, preview));
+    }
+    private List<Map<String, Object>> slots(User user, LocalDate date, BookingForm form, Preview preview) {
+        var prepared = preview.selection();
         Integer editing = form.getEditingAid();
         if (editing != null) {
             Appointment original = appointments.findById(editing)
@@ -86,14 +102,16 @@ public class BookingService {
             items = pricedItems(firebase.preview(form, prepared));
         }
         int duration = duration(items);
-        StoreService.Window window = StoreService.window(stores.get(),date);
+        var visits = preview.visits() == null ? schedule(date) : preview.visits();
+        if (visits.isEmpty()) throw new ApiException(503, "Chưa khởi tạo thông tin cửa hàng.");
+        var day = visits.get(0);
+        StoreService.Window window = StoreService.dailyWindow(day.getDayHours(), !day.getStoreActive() || day.getClosedOn() != null);
         if (window.end() - window.start() < duration) return List.of();
         Map<Integer, Groomer> byId = new LinkedHashMap<>();
         List<ScheduleEntry> existing = new ArrayList<>();
-        for (AppointmentRepo.StaffVisit visit : appointments.staffVisits(
-                Timestamp.from(date.atStartOfDay(ApiViews.ZONE).toInstant()),
-                Timestamp.from(date.plusDays(1).atStartOfDay(ApiViews.ZONE).toInstant()), Timestamp.from(Instant.now()))) {
+        for (var visit : visits) {
             Groomer member = visit.getStaff();
+            if (member == null) continue;
             byId.putIfAbsent(member.getGid(), member);
             if (visit.getAid() != null) existing.add(new ScheduleEntry(visit.getAid(), visit.getPetId(),
                     visit.getPetKey(), member.getGid(), visit.getStartTime(), visit.getFinishTime(), visit.getStatus()));
@@ -136,24 +154,34 @@ public class BookingService {
         return onlinePools != null && prepared != null && form.getGroomerId() != null;
     }
 
-    // validTime enforces half-hour starts. Acquire every touched bucket together with
-    // shared locks on the store and staff; edits and auto-assignment still take exclusive locks.
-    private record Slot(int staff, long first, int count) {
-        String key(int i) { return "pawpal:staff:" + staff + ":" + (first + i); }
+    // A shared row lock blocks edits/auto-assignment. Among parallel mobile creates
+    // we also need a session lock for every staff AND pet half-hour before reading visits.
+    private record Slot(int staff, String pet, long first, int count) {
+        String staffKey(int i) { return "pawpal:staff:" + staff + ":" + (first + i); }
+        String petKey(int i) { return "pawpal:pet:" + pet + ":" + (first + i); }
     }
 
-    private Object[] reserveStaff(int gid, OffsetDateTime start, int minutes) {
+    private Object[] reserveStaff(User user, BookingForm form, int minutes) {
+        OffsetDateTime start = form.getStartTime();
         require(start != null && minutes > 0 && minutes <= 1440, "Giờ hoặc thời lượng không hợp lệ.");
-        Slot slot = new Slot(gid, start.toEpochSecond() / 1800, (minutes + 29) / 30);
-        StringBuilder sql = new StringBuilder("select s,g from Store s left join fetch s.hours left join fetch s.closures "
-                + "join Groomer g on g.gid=:gid where s.id=1");
-        for (int i = 0; i < slot.count(); i++)
+        String petKey = user.getFirebaseUid() + "/" + form.getFirebasePetId();
+        // Bound MySQL lock names to 64 characters even for long Firebase keys.
+        String petId = UUID.nameUUIDFromBytes(petKey.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        Slot slot = new Slot(form.getGroomerId(), petId, start.toEpochSecond() / 1800, (minutes + 29) / 30);
+        StringBuilder sql = new StringBuilder("select s,g,p from Store s left join fetch s.hours left join fetch s.closures "
+                + "join Groomer g on g.gid=:gid left join Pet p on p.firebaseKey=:petKey left join fetch p.user where s.id=1");
+        for (int i = 0; i < slot.count(); i++) {
             sql.append(" and function('get_lock', :slot").append(i).append(",0)=1");
+            sql.append(" and function('get_lock', :pet").append(i).append(",0)=1");
+        }
         var query = entities.createQuery(sql.toString(), Object[].class)
-                .setLockMode(LockModeType.PESSIMISTIC_READ).setParameter("gid", gid);
-        for (int i = 0; i < slot.count(); i++) query.setParameter("slot" + i, slot.key(i));
+                .setLockMode(LockModeType.PESSIMISTIC_READ).setParameter("gid", slot.staff()).setParameter("petKey", petKey);
+        for (int i = 0; i < slot.count(); i++) {
+            query.setParameter("slot" + i, slot.staffKey(i));
+            query.setParameter("pet" + i, slot.petKey(i));
+        }
         var rows = query.getResultList();
-        if (rows.isEmpty()) throw new ApiException(409, "Nhân viên không còn trống trong khung giờ này.");
+        if (rows.isEmpty()) throw new ApiException(409, "Nhân viên hoặc thú cưng không còn trống trong khung giờ này.");
         return rows.get(0);
     }
 
@@ -171,18 +199,18 @@ public class BookingService {
             List<AppointmentItem> preview = pricedItems(firebase.preview(form, prepared));
             checkQuote(form, preview);
             if (useSlotLocks(form, prepared)) {
-                var row = reserveStaff(form.getGroomerId(), form.getStartTime(), duration(preview));
+                var row = reserveStaff(user, form, duration(preview));
                 store = (Store) row[0];
                 staff = List.of((Groomer) row[1]);
+                linkedPet = (Pet) row[2];
             } else {
                 store = stores.lockForBooking();
                 staff = lockStaff(form.getGroomerId());
             }
             Instant previewStart = validTime(store, form.getStartTime(), duration(preview));
             Instant previewEnd = previewStart.plusSeconds(duration(preview) * 60L);
-            // Lock staff, then pet, before reading the schedule. For the first booking the
-            // unique firebaseKey prevents two transactions from creating the same pet.
-            linkedPet = firebase.lockPet(user, form);
+            // First link or non-slot path: keep the existing exclusive lookup and unique key.
+            if (linkedPet == null) linkedPet = firebase.lockPet(user, form);
             Timestamp from = Timestamp.from(previewStart), to = Timestamp.from(previewEnd), now = Timestamp.from(Instant.now());
             // A single service link can also prove the locked staff and pet are free.
             // With auto-assignment only an entirely empty window skips the schedule read.
@@ -261,18 +289,23 @@ public class BookingService {
         require(Integer.valueOf(1).equals(manager.getType()), "Cần quyền quản lý.");
         // Match create/edit lock order. Admin hours and closures take the exclusive store lock.
         boolean checkSchedule = target == null || "confirmed".equals(AppointmentStatus.normalize(target));
-        Store store = checkSchedule ? stores.lockForBooking() : null;
         boolean confirmingAssigned = groomerId == null && target != null && checkSchedule;
-        // Confirming an existing reservation consumes no new capacity. Exclude staff changes
-        // and new bookings, but let other confirmations check disjoint windows concurrently.
-        List<Groomer> staff = confirmingAssigned ? groomers.readScheduleForConfirmation()
-                : groomerId == null ? groomers.lockSchedule() : lockStaff(groomerId);
+        Store store;
+        List<Groomer> staff;
         List<ScheduleEntry> window = null;
         if (confirmingAssigned) {
+            // One shared locking read, before checking conflicts on the target row.
+            var rows = groomers.readScheduleForConfirmation();
+            if (rows.isEmpty()) throw new ApiException(503, "Chưa khởi tạo thông tin cửa hàng.");
+            store = (Store) rows.get(0)[0];
+            staff = rows.stream().map(row -> (Groomer) row[1]).filter(Objects::nonNull).distinct().toList();
             var check = appointments.lockConfirmationWindow(id, Timestamp.from(Instant.now()));
             if (check == null) throw new ApiException(404, "Không tìm thấy lịch hẹn.");
             if (check.getConflicts() != 0) throw new ApiException(409, "Nhân viên hoặc thú cưng đã có lịch.");
             window = List.of();
+        } else {
+            store = checkSchedule ? stores.lockForBooking() : null;
+            staff = groomerId == null ? groomers.lockSchedule() : lockStaff(groomerId);
         }
         Appointment a = window == null ? locked(id) : loadLocked(id);
         checkVersion(a, version);

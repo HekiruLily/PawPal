@@ -74,9 +74,11 @@ class BookingIntegrationTest {
                     .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isForbidden());
             Store shortDay=stores.hours(new StoreService.Hours(original.getVersion(),Map.of(day,"10:00-11:00")));
             assertEquals(1,booking.slots(customer,date,f).size());
+            assertTrue(booking.slots(customer,date.plusDays(1),f).isEmpty());
             assertThrows(ApiException.class,()->stores.hours(new StoreService.Hours(original.getVersion(),before)));
             Store closed=stores.closure(new StoreService.Closure(shortDay.getVersion(),date,null,"Nghỉ lễ"));
             assertTrue(booking.slots(customer,date,f).isEmpty());
+            assertEquals(1, booking.slots(customer,date.plusWeeks(1),f).size());
             assertThrows(ApiException.class,()->booking.create(customer,f));
             Store opened=stores.remove(date,closed.getVersion());
             booking.create(customer,f);
@@ -144,6 +146,26 @@ class BookingIntegrationTest {
     }
 
     @Autowired StoreRepo storeRepo;
+
+    @Test void sharedScheduleConfirmationPreservesAssignedStaffAndUsesOneScheduleStatement() {
+        Groomer second = new Groomer();
+        second.setName("Mai"); second.setGender("Nữ"); second.setRank(1);
+        second.setAcceptingAppointments(true);
+        groomers.saveAndFlush(second);
+        Appointment pending = row("pending", form(pet, bath).getStartTime().toInstant());
+        pending.setGroomer(second);
+        pending = appointments.saveAndFlush(pending);
+        var stats = entityManagerFactory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        stats.clear();
+        try {
+            var result = booking.transition(manager, pending.getAid(), "confirmed", null, pending.getVersion());
+            assertEquals(second.getGid(), result.get("groomerId"));
+            assertEquals("confirmed", result.get("status"));
+            // Shared schedule, conflict lock, appointment details, update and notification.
+            assertEquals(5L, stats.getPrepareStatementCount());
+        } finally { stats.setStatisticsEnabled(false); }
+    }
 
     @Test void pauseStillAllowsConfirmationOfAnExistingVisit() {
         BookingForm f = form(pet,bath);

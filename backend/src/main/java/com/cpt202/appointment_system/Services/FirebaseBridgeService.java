@@ -62,6 +62,9 @@ public class FirebaseBridgeService {
     }
     public record Selection(JsonNode pet, Map<String, JsonNode> services) {}
     public Selection prepare(User user, BookingForm form) {
+        return prepare(user, form, null);
+    }
+    Selection prepare(User user, BookingForm form, Runnable readSchedule) {
         if (user.getFirebaseUid() == null) {
             require(form.getFirebasePetId() == null && form.getFirebaseServiceIds() == null, "Đăng nhập Firebase để dùng hồ sơ này.");
             return null;
@@ -72,7 +75,8 @@ public class FirebaseBridgeService {
         List<String> paths = new ArrayList<>(); String petPath = "pets/" + uid + "/" + petId;
         paths.add(petPath);
         for (String id : ids) paths.add("services/" + FirebaseService.key(id));
-        Map<String, JsonNode> data = firebase.readMany(paths);
+        Map<String, JsonNode> data = readSchedule == null ? firebase.readMany(paths)
+                : firebase.readMany(paths, readSchedule);
         JsonNode pet = data.get(petPath);
         if (pet.isNull() || !uid.equals(pet.path("ownerId").asText())) throw new ApiException(404, "Không tìm thấy thú cưng của bạn.");
         Set<String> members = new LinkedHashSet<>();

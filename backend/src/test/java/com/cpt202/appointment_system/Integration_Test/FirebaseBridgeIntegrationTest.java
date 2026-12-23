@@ -61,6 +61,11 @@ class FirebaseBridgeIntegrationTest {
             if (path.equals("services/-service")) return json.valueToTree(Map.of("name", "Tắm", "category", "Tắm", "price", price, "duration", 60, "active", active));
             return json.nullNode();
         });
+        when(firebase.readMany(anyCollection(), any(Runnable.class))).thenAnswer(call -> {
+            Runnable load = call.getArgument(1);
+            load.run();
+            return firebase.readMany(call.getArgument(0));
+        });
         when(firebase.readMany(anyCollection())).thenAnswer(call -> {
             Map<String, JsonNode> result = new LinkedHashMap<>();
             for (String path : (Collection<String>) call.getArgument(0)) result.put(path, firebase.read(path));
@@ -93,6 +98,20 @@ class FirebaseBridgeIntegrationTest {
             User updated = bridge.authenticate("valid");
             assertEquals("Updated", updated.getName());
             assertEquals("0987654321", users.findById(updated.getUid()).orElseThrow().getPhoneNumber());
+        } finally { stats.setStatisticsEnabled(false); }
+    }
+    @Test void previewUsesOneDayQueryAfterAuthenticationAndNeverCachesPrices() throws Exception {
+        bridge.authenticate("valid");
+        String url = "/Appointment/api/availability?date=" + LocalDate.now(ApiViews.ZONE).plusDays(3);
+        var stats = entityManagerFactory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        stats.clear();
+        try {
+            JsonNode data = send(url);
+            assertTrue(data.path("slots").size() > 0);
+            assertEquals(2L, stats.getPrepareStatementCount(), "one account lookup plus one schedule query");
+            price = 210000;
+            assertEquals(price, send(url).path("quote").path("totalPrice").asInt());
         } finally { stats.setStatisticsEnabled(false); }
     }
     @Test void firebaseSlotsUseBusyPetKeyWithoutLoadingPetAndCatalog() throws Exception {

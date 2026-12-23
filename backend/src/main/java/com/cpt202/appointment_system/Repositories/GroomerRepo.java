@@ -14,8 +14,9 @@ public interface GroomerRepo extends JpaRepository<Groomer, Integer>{
     List<Groomer> lockSchedule();
 
     @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_READ)
-    @Query("select g from Groomer g order by g.gid")
-    List<Groomer> readScheduleForConfirmation();
+    @Query("select s,g from Store s left join fetch s.hours left join fetch s.closures "
+            + "left join Groomer g on g.gid is not null where s.id=1 order by g.gid")
+    List<Object[]> readScheduleForConfirmation();
 
     @Query("select g from Groomer g where coalesce(g.acceptingAppointments,true) = true order by g.gid")
     List<Groomer> acceptingStaff();

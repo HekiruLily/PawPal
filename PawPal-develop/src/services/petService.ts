@@ -6,6 +6,7 @@ import {
   runTransaction,
   set,
 } from 'firebase/database';
+import { collectionObserver } from './collectionService';
 import { getFirebase } from './firebaseService';
 import { validatePet } from '../utils/validators';
 import { isPermissionDenied } from '../utils/errors';
@@ -32,23 +33,7 @@ function owner() {
   }
   return { uid: auth.currentUser.uid, database };
 }
-export function observePets(
-  next: (items: Pet[]) => void,
-  fail: (error: unknown) => void,
-) {
-  const { uid, database } = owner();
-  return onValue(
-    ref(database, `pets/${uid}`),
-    snapshot => {
-      const items: Pet[] = [];
-      snapshot.forEach(child => {
-        items.push({ ...child.val(), id: child.key! });
-      });
-      next(items);
-    },
-    fail,
-  );
-}
+export const observePets = collectionObserver<Pet>(uid => `pets/${uid}`);
 export async function savePet(draft: PetDraft, original?: Pet) {
   const errors = validatePet(draft);
   if (Object.keys(errors).length) {

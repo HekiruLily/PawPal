@@ -1,9 +1,11 @@
 import { Groomer, groomerApi } from '../api/groomerApi';
 import { useApiData } from './useApiData';
-export function useGroomers(manager = true) {
+export function useGroomers(manager = true, freshForMs = 0) {
   const result = useApiData(
     manager ? groomerApi.list : groomerApi.listPublic,
     manager ? 'manager' : 'public',
+    null,
+    manager ? 0 : freshForMs,
   );
   async function mutate(task: () => Promise<unknown>) {
     if (!manager) throw new Error('Chức năng dành cho quản lý.');

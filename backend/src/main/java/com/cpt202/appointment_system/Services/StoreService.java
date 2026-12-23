@@ -40,7 +40,11 @@ public class StoreService {
 
     private static Window configuredWindow(Store store, LocalDate date) {
         String range = store.getHours().get(date.getDayOfWeek().getValue());
-        if (range == null || store.getClosures().containsKey(date)) return new Window(0,0);
+        return dailyWindow(range, store.getClosures().containsKey(date));
+    }
+
+    static Window dailyWindow(String range, boolean closed) {
+        if (range == null || closed) return new Window(0,0);
         return new Window(minutes(range.substring(0,5)), minutes(range.substring(6)));
     }
 

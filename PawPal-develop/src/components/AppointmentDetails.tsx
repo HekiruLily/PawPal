@@ -39,10 +39,12 @@ export function AppointmentDetails({
   item,
   onClose,
   onEdit,
+  children,
 }: {
   item: Appointment | null;
   onClose: () => void;
   onEdit?: () => void;
+  children?: React.ReactNode;
 }) {
   return (
     <BottomSheetModal
@@ -51,6 +53,7 @@ export function AppointmentDetails({
       onClose={onClose}
     >
       {item ? <AppointmentSummary item={item} /> : null}
+      {children}
       {onEdit ? (
         <ActionButton
           title="Sửa lịch hẹn"

@@ -1,5 +1,6 @@
 import React, { memo } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Thumbnail } from './Thumbnail';
+import { StyleSheet, Text, View } from 'react-native';
 import Feather from 'react-native-vector-icons/Feather';
 import type { Pet } from '../api/petApi';
 import { colors, sizes, ui } from '../theme';
@@ -14,8 +15,8 @@ export const PetCard = memo(function PetCardView({
 }: {
   item: Pet;
   disabled?: boolean;
-  onEdit: () => void;
-  onDelete: () => void;
+  onEdit: (item: Pet) => void;
+  onDelete: (item: Pet) => void;
 }) {
   const source = item.imageURL
     ? { uri: item.imageURL }
@@ -27,7 +28,8 @@ export const PetCard = memo(function PetCardView({
   return (
     <View style={styles.card}>
       {source ? (
-        <Image
+        <Thumbnail
+          size={320}
           source={source}
           accessibilityLabel={`Ảnh ${item.name}`}
           style={styles.photo}
@@ -61,7 +63,7 @@ export const PetCard = memo(function PetCardView({
             accessibilityLabel={`Sửa hồ sơ ${item.name}`}
             variant="secondary"
             size="small"
-            onPress={onEdit}
+            onPress={() => onEdit(item)}
             disabled={disabled}
             icon="edit-2"
           />
@@ -70,7 +72,7 @@ export const PetCard = memo(function PetCardView({
             accessibilityLabel={`Xóa hồ sơ ${item.name}`}
             variant="secondary"
             size="small"
-            onPress={onDelete}
+            onPress={() => onDelete(item)}
             disabled={disabled}
             icon="trash-2"
           />

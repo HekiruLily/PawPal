@@ -40,7 +40,7 @@ export function ReportsScreen({ navigation }: RootScreenProps<'Reports'>) {
         <PeriodFilter value={period} onChange={setPeriod} />
         <Text style={ui.meta}>
           Thống kê theo ngày hẹn tại Việt Nam. Doanh thu chỉ tính lịch hoàn
-          thành.
+          thành. Thực thu chỉ tính các lịch có phiếu thanh toán.
         </Text>
         <DataState
           loading={result.loading}
@@ -52,6 +52,10 @@ export function ReportsScreen({ navigation }: RootScreenProps<'Reports'>) {
             ['Tổng lịch hẹn', data?.totalAppointments ?? '—'],
             ['Hoàn thành', data?.statusCounts.completed ?? '—'],
             ['Doanh thu', data ? formatCurrency(data.revenue) : '—'],
+            [
+              'Thực thu',
+              data?.collected == null ? '—' : formatCurrency(data.collected),
+            ],
             ['Đã hủy', data?.statusCounts.cancelled ?? '—'],
           ]}
         />

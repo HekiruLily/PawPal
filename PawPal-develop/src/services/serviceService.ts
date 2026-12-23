@@ -1,11 +1,5 @@
-import {
-  get,
-  onValue,
-  push,
-  ref,
-  runTransaction,
-  set,
-} from 'firebase/database';
+import { get, push, ref, runTransaction, set } from 'firebase/database';
+import { collectionObserver } from './collectionService';
 import { getFirebase } from './firebaseService';
 import { validateService } from '../utils/validators';
 
@@ -28,22 +22,9 @@ export type ServiceItem = Omit<ServiceDraft, 'price' | 'duration'> & {
   promotionStart?: string;
   promotionEnd?: string;
 };
-export function observeServices(
-  next: (items: ServiceItem[]) => void,
-  fail: (error: unknown) => void,
-) {
-  return onValue(
-    ref(getFirebase().database, 'services'),
-    snapshot => {
-      const items: ServiceItem[] = [];
-      snapshot.forEach(child => {
-        items.push({ ...child.val(), id: child.key! });
-      });
-      next(items);
-    },
-    fail,
-  );
-}
+export const observeServices = collectionObserver<ServiceItem>(
+  () => 'services',
+);
 export async function saveService(draft: ServiceDraft, existing?: ServiceItem) {
   const errors = validateService(draft);
   if (Object.keys(errors).length) {

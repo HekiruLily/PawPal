@@ -1,11 +1,5 @@
 import React, { useState } from 'react';
-import {
-  ActivityIndicator,
-  FlatList,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../context/ToastContext';
@@ -18,7 +12,8 @@ import { PetForm } from '../components/PetForm';
 import { BottomSheetModal } from '../components/BottomSheetModal';
 import { EmptyState } from '../components/EmptyState';
 import { ActionButton } from '../components/ActionButton';
-import { colors, ui } from '../theme';
+import { ListSkeleton } from '../components/DataState';
+import { ui } from '../theme';
 
 export function PetListScreen() {
   const { user, error: authError } = useAuth();
@@ -27,6 +22,21 @@ export function PetListScreen() {
   const { showSuccess } = useToast();
   const [editor, setEditor] = useState<{ pet?: Pet } | null>(null);
   const [deleting, setDeleting] = useState<Pet | null>(null);
+  const { clearActionError } = data;
+  const editPet = React.useCallback(
+    (pet: Pet) => {
+      clearActionError();
+      setEditor({ pet });
+    },
+    [clearActionError],
+  );
+  const deletePet = React.useCallback(
+    (pet: Pet) => {
+      clearActionError();
+      setDeleting(pet);
+    },
+    [clearActionError],
+  );
   async function save(draft: PetDraft) {
     if (await data.save(draft, editor?.pet)) {
       setEditor(null);
@@ -43,6 +53,9 @@ export function PetListScreen() {
     <SafeAreaView edges={['top']} style={ui.screen}>
       <TopBar title="Thú cưng" />
       <FlatList
+        initialNumToRender={4}
+        maxToRenderPerBatch={3}
+        windowSize={5}
         data={data.items}
         keyExtractor={item => item.id}
         contentContainerStyle={styles.content}
@@ -76,7 +89,7 @@ export function PetListScreen() {
         }
         ListEmptyComponent={
           data.loading ? (
-            <ActivityIndicator color={colors.button} style={ui.loader} />
+            <ListSkeleton />
           ) : !data.error ? (
             <EmptyState
               title="Chưa có hồ sơ thú cưng"
@@ -88,14 +101,8 @@ export function PetListScreen() {
           <PetCard
             item={item}
             disabled={data.busy}
-            onEdit={() => {
-              data.clearActionError();
-              setEditor({ pet: item });
-            }}
-            onDelete={() => {
-              data.clearActionError();
-              setDeleting(item);
-            }}
+            onEdit={editPet}
+            onDelete={deletePet}
           />
         )}
       />

@@ -112,7 +112,7 @@ public class FirebaseService {
     public Map<String, JsonNode> readMany(Collection<String> paths) {
         return readMany(paths, () -> {});
     }
-    private Map<String, JsonNode> readMany(Collection<String> paths, Runnable whileReading) {
+    public Map<String, JsonNode> readMany(Collection<String> paths, Runnable whileReading) {
         Map<String, java.util.concurrent.Future<JsonNode>> pending = new LinkedHashMap<>();
         long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(readTimeoutMs);
         boolean complete = false;

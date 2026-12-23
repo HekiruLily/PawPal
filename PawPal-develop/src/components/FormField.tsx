@@ -8,12 +8,14 @@ import {
   View,
 } from 'react-native';
 import Feather from 'react-native-vector-icons/Feather';
+import { BottomSheetModal } from './BottomSheetModal';
 import { colors, ui } from '../theme';
 
 export function FormField({
   label,
   error,
   options,
+  clock,
   compact,
   required,
   ...props
@@ -21,10 +23,12 @@ export function FormField({
   label: string;
   error?: string;
   options?: string[];
+  clock?: boolean;
   compact?: boolean;
   required?: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  // Mount a time sheet only after its first tap, then keep its closing animation.
+  const [expanded, setExpanded] = useState<boolean | undefined>(undefined);
   const [focused, setFocused] = useState(false);
   return (
     <View style={ui.field}>
@@ -42,7 +46,7 @@ export function FormField({
             accessibilityLabel={required ? `${label}, bắt buộc` : label}
             accessibilityValue={{ text: props.value || '' }}
             accessibilityState={{
-              expanded,
+              expanded: !!expanded,
               disabled: props.editable === false,
             }}
             disabled={props.editable === false}
@@ -50,18 +54,50 @@ export function FormField({
             style={[
               ui.input,
               styles.select,
+              clock && styles.clock,
               expanded && styles.focused,
               error && ui.inputError,
             ]}
           >
             <Text style={ui.body}>{props.value}</Text>
             <Feather
-              name={expanded ? 'chevron-up' : 'chevron-down'}
+              name={clock ? 'clock' : expanded ? 'chevron-up' : 'chevron-down'}
               size={18}
               color={colors.ink}
             />
           </Pressable>
-          {expanded ? (
+          {clock && expanded !== undefined ? (
+            <BottomSheetModal
+              visible={expanded}
+              title={label}
+              onClose={() => setExpanded(false)}
+            >
+              {expanded ? (
+                <View style={styles.grid}>
+                  {options.map(option => {
+                    const chosen = option === props.value;
+                    return (
+                      <Pressable
+                        key={option}
+                        accessibilityRole="radio"
+                        accessibilityLabel={option}
+                        accessibilityState={{ checked: chosen }}
+                        style={[styles.time, chosen && styles.selected]}
+                        onPress={() => {
+                          props.onChangeText?.(option);
+                          setExpanded(false);
+                        }}
+                      >
+                        <Text style={[ui.body, chosen && styles.on]}>
+                          {option}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : null}
+            </BottomSheetModal>
+          ) : expanded ? (
             <View style={styles.options}>
               {options.map(option => (
                 <Pressable
@@ -116,6 +152,17 @@ export function FormField({
   );
 }
 const styles = StyleSheet.create({
+  clock: { backgroundColor: colors.white },
+  grid: { flexDirection: 'row', flexWrap: 'wrap' },
+  time: {
+    width: '25%',
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+  },
+  selected: { backgroundColor: colors.button },
+  on: { color: colors.on },
   focused: {
     borderColor: colors.teal,
     outlineColor: colors.teal,

@@ -43,7 +43,8 @@ test('a closing sheet keeps its form mounted until the animation completes', asy
   expect(tree!.root.findByType(Modal).props.visible).toBe(true);
   expect(JSON.stringify(tree!.toJSON())).toContain('Form đang sửa');
   await act(() => finish({ finished: true }));
-  expect(tree!.root.findByType(Modal).props.visible).toBe(false);
+  expect(tree!.root.findAllByType(Modal)).toHaveLength(0);
+  expect(tree!.toJSON()).toBeNull();
   await act(() =>
     tree!.update(
       <BottomSheetModal visible busy title="Thêm thú cưng" onClose={close}>
@@ -83,4 +84,32 @@ test('reduced motion follows the OS preference and removes its listener', async 
   expect(reduced!).toBe(false);
   await act(() => tree!.unmount());
   expect(remove).toHaveBeenCalledTimes(1);
+});
+
+test('hidden sheets subscribe to reduced motion only when opened', async () => {
+  const remove = jest.fn();
+  const listen = jest
+    .spyOn(AccessibilityInfo, 'addEventListener')
+    .mockReturnValue({ remove });
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(false);
+  const sheet = (visible: boolean) => (
+    <BottomSheetModal visible={visible} title="Hồ sơ" onClose={jest.fn()}>
+      <Text>Form</Text>
+    </BottomSheetModal>
+  );
+  let tree: Renderer.ReactTestRenderer;
+  await act(async () => {
+    listen.mockClear();
+    tree = Renderer.create(sheet(false));
+  });
+  expect(listen).not.toHaveBeenCalled();
+  await act(async () => tree!.update(sheet(true)));
+  expect(listen).toHaveBeenCalledWith(
+    'reduceMotionChanged',
+    expect.any(Function),
+  );
+  await act(() => tree!.unmount());
+  expect(remove).toHaveBeenCalled();
 });
