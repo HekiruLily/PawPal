@@ -1,6 +1,10 @@
 import { useCallback, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import { backendRevision, type Preview } from '../api/previewCache';
+import {
+  pendingPreview,
+  backendRevision,
+  type Preview,
+} from '../api/previewCache';
 import { storeDate } from '../utils/appointments';
 import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
@@ -50,54 +54,58 @@ export function useApiData<T>(
   const cacheOwner = useRef(owner);
   const loader = useRef(load);
   loader.current = load;
-  const reload = useCallback(async () => {
-    const state = lifecycle.current;
-    if (!state.active) return;
-    const current = ++state.generation;
-    const revision = backendRevision;
-    const at = Date.now();
-    cache.current.delete(state.scope);
-    setLoading(true);
-    const requestScope = state.scope;
-    setSnapshot(previous =>
-      previous.scope === requestScope
-        ? previous.error
-          ? { ...previous, error: '' }
-          : previous
-        : { scope: requestScope, data: null, error: '' },
-    );
-    try {
-      const value = await loader.current();
-      if (state.generation === current) {
-        if (
-          freshForMs > 0 &&
-          revision === backendRevision &&
-          AppState.currentState !== 'background' &&
-          AppState.currentState !== 'inactive'
-        )
-          cache.current.set(requestScope, { data: value, at, revision });
-        setSnapshot({ scope: requestScope, data: value, error: '' });
+  const fetchData = useCallback(
+    async (pending?: Promise<T>) => {
+      const state = lifecycle.current;
+      if (!state.active) return;
+      const current = ++state.generation;
+      const revision = backendRevision;
+      const at = Date.now();
+      cache.current.delete(state.scope);
+      setLoading(true);
+      const requestScope = state.scope;
+      setSnapshot(previous =>
+        previous.scope === requestScope
+          ? previous.error
+            ? { ...previous, error: '' }
+            : previous
+          : { scope: requestScope, data: null, error: '' },
+      );
+      try {
+        const value = await (pending ?? loader.current());
+        if (state.generation === current) {
+          if (
+            freshForMs > 0 &&
+            revision === backendRevision &&
+            AppState.currentState !== 'background' &&
+            AppState.currentState !== 'inactive'
+          )
+            cache.current.set(requestScope, { data: value, at, revision });
+          setSnapshot({ scope: requestScope, data: value, error: '' });
+        }
+      } catch (reason) {
+        if (state.generation === current) {
+          cache.current.clear();
+          setSnapshot({
+            scope: requestScope,
+            data: null,
+            error: errorMessage(reason),
+          });
+        }
+      } finally {
+        if (state.generation === current) setLoading(false);
       }
-    } catch (reason) {
-      if (state.generation === current) {
-        cache.current.clear();
-        setSnapshot({
-          scope: requestScope,
-          data: null,
-          error: errorMessage(reason),
-        });
-      }
-    } finally {
-      if (state.generation === current) setLoading(false);
-    }
-  }, [freshForMs]);
+    },
+    [freshForMs],
+  );
+  const reload = useCallback(() => fetchData(), [fetchData]);
   useFocusEffect(
     useCallback(() => {
       const state = lifecycle.current;
       if (shared) {
         // A stable loader always returns the same type for this list.
         const existing = shared.get(loader.current);
-        if (existing?.size) cache.current = existing as Map<string, Preview<T>>;
+        if (existing) cache.current = existing as Map<string, Preview<T>>;
         else {
           cache.current = new Map();
           shared.set(loader.current, cache.current);
@@ -122,7 +130,7 @@ export function useApiData<T>(
         refresh = setTimeout(() => {
           if (entries.get(scope) === entry) reload();
         }, freshForMs - age);
-      } else reload();
+      } else fetchData(pendingPreview(entries, scope));
       // Android can emit an initial "active" event after the first request.
       let suspended =
         AppState.currentState === 'background' ||
@@ -144,7 +152,7 @@ export function useApiData<T>(
         state.active = false;
         state.generation++;
       };
-    }, [freshForMs, owner, reload, scope, shared]),
+    }, [fetchData, freshForMs, owner, reload, scope, shared]),
   );
   return {
     data: snapshot.scope === scope ? snapshot.data : null,

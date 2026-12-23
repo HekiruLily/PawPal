@@ -219,6 +219,34 @@ test('refresh ignores a late notification page and accepts legacy arrays', async
   await act(() => tree!.unmount());
 });
 
+test('opening a list during preparation joins the request and retry still reloads', async () => {
+  mockLists = new Map();
+  let finish: (value: string) => void;
+  const load = jest.fn(
+    () =>
+      new Promise<string>(resolve => {
+        finish = resolve;
+      }),
+  );
+  const pending = prepareList(mockLists, load, 'alice:manager:store');
+  let tree: Renderer.ReactTestRenderer;
+  await act(async () => {
+    tree = Renderer.create(
+      <Probe load={load} period="store" freshForMs={15000} share />,
+    );
+  });
+  expect(load).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    finish!('ready');
+    await pending;
+  });
+  expect(result!.data).toBe('ready');
+  load.mockResolvedValueOnce('updated');
+  await act(() => result!.reload());
+  expect(result!.data).toBe('updated');
+  await act(() => tree!.unmount());
+});
+
 test('session preparation cannot overwrite a refresh, write or logout', async () => {
   const cache = new Map();
   const load = jest.fn(async () => 'staff');

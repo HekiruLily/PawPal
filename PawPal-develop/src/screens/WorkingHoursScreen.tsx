@@ -5,7 +5,7 @@ import { FormField } from '../components/FormField';
 import { StorePage, StoreCheckbox } from '../components/StorePage';
 import { week } from '../utils/store';
 import { storeApi, Store } from '../api/storeApi';
-import { useStore, useSaveChanges } from '../hooks/useStore';
+import { useManagerStore, useSaveChanges } from '../hooks/useStore';
 import type { RootScreenProps } from '../navigation/types';
 import { ui } from '../theme';
 
@@ -22,7 +22,7 @@ export function WorkingHoursScreen({
   navigation,
   route,
 }: RootScreenProps<'WorkingHours'>) {
-  const state = useStore(route.params?.store ?? null),
+  const state = useManagerStore(route.params?.store ?? null),
     mutation = useSaveChanges();
   const [draft, setDraft] = useState<Store | null>(null);
   const s = draft || state.data;

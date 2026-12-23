@@ -11,6 +11,21 @@ export function invalidatePreviews() {
   backendRevision++;
 }
 
+const pending = new WeakMap<
+  Map<string, Preview<unknown>>,
+  { scope: string; revision: number; request: Promise<unknown> }
+>();
+
+export function pendingPreview<T>(
+  entries: Map<string, Preview<T>>,
+  scope: string,
+) {
+  const job = pending.get(entries);
+  pending.delete(entries); // The focused screen now owns the result.
+  if (job?.scope === scope && job.revision === backendRevision)
+    return job.request as Promise<T>;
+}
+
 // Only seed an untouched screen. A focus, refresh or session change takes priority.
 export async function prepareList(
   previews: ListPreviews,
@@ -23,11 +38,19 @@ export async function prepareList(
   const revision = backendRevision;
   const at = Date.now();
   try {
-    const data = await load();
-    if (revision === backendRevision && previews.get(load) === entries) {
+    const request = load();
+    pending.set(entries, { scope, revision, request });
+    const data = await request;
+    if (
+      pending.has(entries) &&
+      revision === backendRevision &&
+      previews.get(load) === entries
+    ) {
       entries.set(scope, { data, at, revision });
     }
   } catch {
     // The screen retries normally and owns the visible error.
+  } finally {
+    pending.delete(entries);
   }
 }

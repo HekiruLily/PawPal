@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { storeApi, Store } from '../api/storeApi';
-import { useApiData } from './useApiData';
+import { PREVIEW_FRESH_MS, useApiData } from './useApiData';
 import { errorMessage } from '../utils/errors';
 
 // Only detail screens opt into showing their caller's snapshot during refresh.
@@ -21,6 +21,11 @@ export function useStore(
   );
   const refreshing = preview !== undefined && state.loading && !!state.data;
   return { ...state, refreshing, loading: state.loading && !refreshing };
+}
+
+// Share the versioned store snapshot only between manager editors.
+export function useManagerStore(preview: Store | null = null) {
+  return useStore(preview, PREVIEW_FRESH_MS, true);
 }
 
 // Align with the minute boundary, even when entering the screen at hh:mm:59.
