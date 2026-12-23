@@ -1,34 +1,9 @@
-import { ManageStoreScreen } from '../screens/ManageStoreScreen';
-import { WorkingHoursScreen } from '../screens/WorkingHoursScreen';
-import { StoreClosureScreen } from '../screens/StoreClosureScreen';
-import { StoreDetailScreen } from '../screens/StoreDetailScreen';
-import { InvoiceScreen } from '../screens/InvoiceScreen';
-import { ServiceReviewScreen } from '../screens/ServiceReviewScreen';
+import { HomeScreen } from '../screens/HomeScreen';
 import React from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuth } from '../context/AuthContext';
-import { LoginScreen } from '../screens/LoginScreen';
-import { RegisterScreen } from '../screens/RegisterScreen';
-import { ResetPasswordScreen } from '../screens/ResetPasswordScreen';
-import { PetListScreen } from '../screens/PetListScreen';
-import { ServiceListScreen } from '../screens/ServiceListScreen';
-import { ManageServicesScreen } from '../screens/ManageServicesScreen';
-import { ManagerAccountScreen } from '../screens/ManagerAccountScreen';
-import { HomeScreen } from '../screens/HomeScreen';
-import { BookingScreen } from '../screens/BookingScreen';
-import { BookingSuccessScreen } from '../screens/BookingSuccessScreen';
-import { AppointmentListScreen } from '../screens/AppointmentListScreen';
-import { ManageAppointmentsScreen } from '../screens/ManageAppointmentsScreen';
-import { ManagerDashboardScreen } from '../screens/ManagerDashboardScreen';
-import { ManageGroomersScreen } from '../screens/ManageGroomersScreen';
-import { ReportsScreen } from '../screens/ReportsScreen';
-import { ProfileScreen } from '../screens/ProfileScreen';
-import { OnboardingScreen } from '../screens/OnboardingScreen';
-import { NotificationsScreen } from '../screens/NotificationsScreen';
-import { ManageUsersScreen } from '../screens/ManageUsersScreen';
-import { FeedbackScreen } from '../screens/FeedbackScreen';
 import { BottomTabBar } from '../components/BottomTabBar';
 import { ROUTES } from './routes';
 import type {
@@ -62,14 +37,36 @@ function CustomerTabs() {
       <CustomerTab.Screen name={ROUTES.HOME} component={HomeScreen} />
       <CustomerTab.Screen
         name={ROUTES.SERVICES}
-        component={ServiceListScreen}
+        getComponent={() =>
+          (
+            require('../screens/ServiceListScreen') as typeof import('../screens/ServiceListScreen')
+          ).ServiceListScreen
+        }
       />
-      <CustomerTab.Screen name={ROUTES.BOOKING} component={BookingScreen} />
+      <CustomerTab.Screen
+        name={ROUTES.BOOKING}
+        getComponent={() =>
+          (
+            require('../screens/BookingScreen') as typeof import('../screens/BookingScreen')
+          ).BookingScreen
+        }
+      />
       <CustomerTab.Screen
         name={ROUTES.APPOINTMENTS}
-        component={AppointmentListScreen}
+        getComponent={() =>
+          (
+            require('../screens/AppointmentListScreen') as typeof import('../screens/AppointmentListScreen')
+          ).AppointmentListScreen
+        }
       />
-      <CustomerTab.Screen name={ROUTES.PETS} component={PetListScreen} />
+      <CustomerTab.Screen
+        name={ROUTES.PETS}
+        getComponent={() =>
+          (
+            require('../screens/PetListScreen') as typeof import('../screens/PetListScreen')
+          ).PetListScreen
+        }
+      />
     </CustomerTab.Navigator>
   );
 }
@@ -82,23 +79,43 @@ function ManagerTabs() {
     >
       <ManagerTab.Screen
         name={ROUTES.OVERVIEW}
-        component={ManagerDashboardScreen}
+        getComponent={() =>
+          (
+            require('../screens/ManagerDashboardScreen') as typeof import('../screens/ManagerDashboardScreen')
+          ).ManagerDashboardScreen
+        }
       />
       <ManagerTab.Screen
         name={ROUTES.APPOINTMENTS}
-        component={ManageAppointmentsScreen}
+        getComponent={() =>
+          (
+            require('../screens/ManageAppointmentsScreen') as typeof import('../screens/ManageAppointmentsScreen')
+          ).ManageAppointmentsScreen
+        }
       />
       <ManagerTab.Screen
         name={ROUTES.SERVICES}
-        component={ManageServicesScreen}
+        getComponent={() =>
+          (
+            require('../screens/ManageServicesScreen') as typeof import('../screens/ManageServicesScreen')
+          ).ManageServicesScreen
+        }
       />
       <ManagerTab.Screen
         name={ROUTES.GROOMERS}
-        component={ManageGroomersScreen}
+        getComponent={() =>
+          (
+            require('../screens/ManageGroomersScreen') as typeof import('../screens/ManageGroomersScreen')
+          ).ManageGroomersScreen
+        }
       />
       <ManagerTab.Screen
         name={ROUTES.ACCOUNT}
-        component={ManagerAccountScreen}
+        getComponent={() =>
+          (
+            require('../screens/ManagerAccountScreen') as typeof import('../screens/ManagerAccountScreen')
+          ).ManagerAccountScreen
+        }
       />
     </ManagerTab.Navigator>
   );
@@ -123,11 +140,29 @@ export function AppNavigator() {
     >
       {!user ? (
         <>
-          <Stack.Screen name={ROUTES.LOGIN} component={LoginScreen} />
-          <Stack.Screen name={ROUTES.REGISTER} component={RegisterScreen} />
+          <Stack.Screen
+            name={ROUTES.LOGIN}
+            getComponent={() =>
+              (
+                require('../screens/LoginScreen') as typeof import('../screens/LoginScreen')
+              ).LoginScreen
+            }
+          />
+          <Stack.Screen
+            name={ROUTES.REGISTER}
+            getComponent={() =>
+              (
+                require('../screens/RegisterScreen') as typeof import('../screens/RegisterScreen')
+              ).RegisterScreen
+            }
+          />
           <Stack.Screen
             name={ROUTES.RESET_PASSWORD}
-            component={ResetPasswordScreen}
+            getComponent={() =>
+              (
+                require('../screens/ResetPasswordScreen') as typeof import('../screens/ResetPasswordScreen')
+              ).ResetPasswordScreen
+            }
           />
         </>
       ) : (
@@ -137,55 +172,122 @@ export function AppNavigator() {
               <Stack.Screen name={ROUTES.MANAGER} component={ManagerTabs} />
               <Stack.Screen
                 name={ROUTES.MANAGE_STORE}
-                component={ManageStoreScreen}
+                getComponent={() =>
+                  (
+                    require('../screens/ManageStoreScreen') as typeof import('../screens/ManageStoreScreen')
+                  ).ManageStoreScreen
+                }
                 options={{ animation: 'none' }}
               />
               <Stack.Screen
                 name={ROUTES.WORKING_HOURS}
-                component={WorkingHoursScreen}
+                getComponent={() =>
+                  (
+                    require('../screens/WorkingHoursScreen') as typeof import('../screens/WorkingHoursScreen')
+                  ).WorkingHoursScreen
+                }
                 options={{ animation: 'none' }}
               />
               <Stack.Screen
                 name={ROUTES.STORE_CLOSURE}
-                component={StoreClosureScreen}
+                getComponent={() =>
+                  (
+                    require('../screens/StoreClosureScreen') as typeof import('../screens/StoreClosureScreen')
+                  ).StoreClosureScreen
+                }
                 options={{ animation: 'none' }}
               />
-              <Stack.Screen name={ROUTES.REPORTS} component={ReportsScreen} />
-              <Stack.Screen name={ROUTES.USERS} component={ManageUsersScreen} />
-              <Stack.Screen name={ROUTES.FEEDBACK} component={FeedbackScreen} />
+              <Stack.Screen
+                name={ROUTES.REPORTS}
+                getComponent={() =>
+                  (
+                    require('../screens/ReportsScreen') as typeof import('../screens/ReportsScreen')
+                  ).ReportsScreen
+                }
+              />
+              <Stack.Screen
+                name={ROUTES.USERS}
+                getComponent={() =>
+                  (
+                    require('../screens/ManageUsersScreen') as typeof import('../screens/ManageUsersScreen')
+                  ).ManageUsersScreen
+                }
+              />
+              <Stack.Screen
+                name={ROUTES.FEEDBACK}
+                getComponent={() =>
+                  (
+                    require('../screens/FeedbackScreen') as typeof import('../screens/FeedbackScreen')
+                  ).FeedbackScreen
+                }
+              />
             </>
           ) : (
             <>
               <Stack.Screen name={ROUTES.CUSTOMER} component={CustomerTabs} />
               <Stack.Screen
                 name={ROUTES.STORE_DETAIL}
-                component={StoreDetailScreen}
+                getComponent={() =>
+                  (
+                    require('../screens/StoreDetailScreen') as typeof import('../screens/StoreDetailScreen')
+                  ).StoreDetailScreen
+                }
                 options={{ animation: 'none' }}
               />
               <Stack.Screen
                 name={ROUTES.INVOICE}
-                component={InvoiceScreen}
+                getComponent={() =>
+                  (
+                    require('../screens/InvoiceScreen') as typeof import('../screens/InvoiceScreen')
+                  ).InvoiceScreen
+                }
                 options={{ animation: 'none' }}
               />
               <Stack.Screen
                 name={ROUTES.SERVICE_REVIEW}
-                component={ServiceReviewScreen}
+                getComponent={() =>
+                  (
+                    require('../screens/ServiceReviewScreen') as typeof import('../screens/ServiceReviewScreen')
+                  ).ServiceReviewScreen
+                }
                 options={{ animation: 'none' }}
               />
               <Stack.Screen
                 name={ROUTES.BOOKING_SUCCESS}
-                component={BookingSuccessScreen}
+                getComponent={() =>
+                  (
+                    require('../screens/BookingSuccessScreen') as typeof import('../screens/BookingSuccessScreen')
+                  ).BookingSuccessScreen
+                }
               />
               <Stack.Screen
                 name={ROUTES.NOTIFICATIONS}
-                component={NotificationsScreen}
+                getComponent={() =>
+                  (
+                    require('../screens/NotificationsScreen') as typeof import('../screens/NotificationsScreen')
+                  ).NotificationsScreen
+                }
               />
             </>
           )}
-          <Stack.Screen name={ROUTES.PROFILE} component={ProfileScreen} />
+          <Stack.Screen
+            name={ROUTES.PROFILE}
+            getComponent={() =>
+              (
+                require('../screens/ProfileScreen') as typeof import('../screens/ProfileScreen')
+              ).ProfileScreen
+            }
+          />
         </>
       )}
-      <Stack.Screen name={ROUTES.INTRO} component={OnboardingScreen} />
+      <Stack.Screen
+        name={ROUTES.INTRO}
+        getComponent={() =>
+          (
+            require('../screens/OnboardingScreen') as typeof import('../screens/OnboardingScreen')
+          ).OnboardingScreen
+        }
+      />
     </Stack.Navigator>
   );
 }

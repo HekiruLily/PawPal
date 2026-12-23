@@ -9,6 +9,7 @@ jest.mock('../src/api/petApi', () => ({ observePets: jest.fn() }));
 jest.mock('../src/api/serviceApi', () => ({ observeServices: jest.fn() }));
 
 const mockGoogleLogin = jest.fn();
+const mockConfigure = jest.fn();
 const mockSelect = jest.fn();
 jest.mock('../src/context/AuthContext', () => ({
   useAuth: () => ({
@@ -19,7 +20,7 @@ jest.mock('../src/context/AuthContext', () => ({
 }));
 jest.mock('@react-native-google-signin/google-signin', () => ({
   GoogleSignin: {
-    configure: jest.fn(),
+    configure: mockConfigure,
     hasPlayServices: jest.fn().mockResolvedValue(true),
     signIn: () => mockSelect(),
     signOut: jest.fn(),
@@ -44,16 +45,24 @@ test('Google sign-in ignores cancellation and only passes a valid token to Fireb
   expect(auth!.error).toBe('');
   expect(auth!.busy).toBe(false);
   expect(mockGoogleLogin).not.toHaveBeenCalled();
-  mockSelect.mockResolvedValueOnce({ type: 'success', data: { idToken: null } });
+  mockSelect.mockResolvedValueOnce({
+    type: 'success',
+    data: { idToken: null },
+  });
   await act(async () => {
     await auth!.loginWithGoogle();
   });
   expect(auth!.error).toContain('Google');
   expect(mockGoogleLogin).not.toHaveBeenCalled();
-  mockSelect.mockResolvedValueOnce({ type: 'success', data: { idToken: 'demo' } });
+  mockSelect.mockResolvedValueOnce({
+    type: 'success',
+    data: { idToken: 'demo' },
+  });
   await act(async () => {
     await auth!.loginWithGoogle();
   });
+  expect(mockConfigure).toHaveBeenCalledTimes(1);
+  expect(mockSelect).toHaveBeenCalledTimes(3);
   expect(mockGoogleLogin).toHaveBeenCalledWith('demo');
   expect(auth!.error).toBe('');
   await act(() => tree!.unmount());
