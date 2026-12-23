@@ -63,7 +63,39 @@ export type BookingDraft = {
   expectedDiscount: number;
 };
 
+export type Review = {
+  id: number;
+  username: string;
+  serviceNames: string;
+  stars: number;
+  content: string;
+  imageUrl: string;
+  reply?: string;
+};
+export type InvoiceData = {
+  paid: boolean;
+  canReview: boolean;
+  review?: Review;
+  invoice?: {
+    amount: number;
+    discount: number;
+    method: string | null;
+    paidAt: string;
+    storeName: string;
+    address: string;
+    petName: string;
+    groomerName: string;
+  };
+  items?: Appointment['items'];
+};
 export const appointmentApi = {
+  invoice: (aid: number) =>
+    backendRequest(`/api/appointments/${aid}/invoice`) as Promise<InvoiceData>,
+  postReview: (
+    aid: number,
+    input: Pick<Review, 'stars' | 'content' | 'imageUrl'>,
+  ) =>
+    backendRequest(`/api/appointments/${aid}/review`, jsonBody('POST', input)),
   list: (manager = false, filters?: AppointmentFilters & { page?: number }) =>
     backendRequest(
       (manager
@@ -135,17 +167,27 @@ export const appointmentApi = {
     backendRequest(
       `/Appointment/api/appointments/${item.aid}/cancel?version=${item.version}`,
       { method: 'POST' },
-    ),
-  status: (item: Appointment, status: AppointmentStatus, groomerId?: number) =>
+    ) as Promise<Appointment>,
+  status: (
+    item: Appointment,
+    status: AppointmentStatus,
+    groomerId?: number,
+    paymentMethod?: 'cash' | 'transfer',
+  ) =>
     backendRequest(
       `/maintain/api/appointments/${item.aid}/status`,
-      jsonBody('POST', { status, groomerId, version: item.version }),
+      jsonBody('POST', {
+        status,
+        groomerId,
+        version: item.version,
+        paymentMethod,
+      }),
       true,
-    ),
+    ) as Promise<Appointment>,
   assign: (item: Appointment, groomerId: number) =>
     backendRequest(
       `/maintain/api/appointments/${item.aid}/assign`,
       jsonBody('POST', { groomerId, version: item.version }),
       true,
-    ),
+    ) as Promise<Appointment>,
 };

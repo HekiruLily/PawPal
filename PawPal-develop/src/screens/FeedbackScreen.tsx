@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
-  ActivityIndicator,
+  Image,
   Button,
   FlatList,
   StyleSheet,
@@ -12,43 +12,26 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { managerApi } from '../api/managerApi';
 import { EmptyState } from '../components/EmptyState';
 import { TopBar } from '../components/TopBar';
-import { useToast } from '../context/ToastContext';
+import { useApiData } from '../hooks/useApiData';
+import { useSaveChanges } from '../hooks/useStore';
+import { DataState } from '../components/DataState';
+import type { Review } from '../api/appointmentApi';
 import { colors, spacing } from '../theme';
 import { IconButton } from '../components/IconButton';
 
 export function FeedbackScreen({ navigation }: { navigation: any }) {
-  const [items, setItems] = useState([]);
-  const [replies, setReplies] = useState({});
-  const [loading, setLoading] = useState(true);
-  const { showError, setBusy } = useToast();
-  useEffect(() => {
-    let active = true;
-    managerApi
-      .listFeedback()
-      .then(value => {
-        if (active) setItems(value);
-      })
-      .catch(error => showError(error.message))
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [showError]);
-  const reply = async item => {
-    const value = replies[item.id]?.trim();
-    if (!value) return showError('Vui lòng nhập nội dung phản hồi.');
-    setBusy(true);
-    try {
-      await managerApi.replyFeedback(item.id, value);
-      setItems(current => current.filter(row => row.id !== item.id));
-    } catch (error) {
-      showError(error.message);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const [replies, setReplies] = useState<Record<number, string>>({});
+  const [page, setPage] = useState(0);
+  const state = useApiData(() => managerApi.listFeedback(page), String(page));
+  const mutation = useSaveChanges();
+  function reply(item: Review) {
+    const text = replies[item.id]?.trim();
+    if (text)
+      mutation.save(
+        () => managerApi.replyFeedback(item.id, text),
+        () => (page ? setPage(0) : state.reload()),
+      );
+  }
   return (
     <SafeAreaView style={styles.screen}>
       <TopBar
@@ -63,22 +46,55 @@ export function FeedbackScreen({ navigation }: { navigation: any }) {
         }
       />
       <Text style={styles.notice}>
-        Cửa hàng chưa kết nối chức năng phản hồi với máy chủ.
+        Bình luận chờ phản hồi · Trang {page + 1}
       </Text>
-      {loading ? (
-        <ActivityIndicator color={colors.teal} />
+      {mutation.error ? (
+        <Text style={styles.comment}>{mutation.error}</Text>
+      ) : null}
+      {state.loading || state.error ? (
+        <DataState
+          loading={state.loading}
+          error={state.error}
+          onRetry={state.reload}
+        />
       ) : (
         <FlatList
-          data={items}
+          data={state.data || []}
+          onRefresh={state.reload}
+          refreshing={state.loading}
           keyExtractor={item => String(item.id)}
           contentContainerStyle={styles.list}
+          ListFooterComponent={
+            <View>
+              {page > 0 ? (
+                <Button
+                  title="Trang trước"
+                  disabled={mutation.busy}
+                  onPress={() => setPage(page - 1)}
+                />
+              ) : null}
+              {state.data?.length === 25 ? (
+                <Button
+                  title="Trang sau"
+                  disabled={mutation.busy}
+                  onPress={() => setPage(page + 1)}
+                />
+              ) : null}
+            </View>
+          }
           ListEmptyComponent={
             <EmptyState message="Chưa có bình luận cần phản hồi." />
           }
           renderItem={({ item }) => (
             <View style={styles.card}>
               <Text style={styles.author}>{item.username || 'Khách hàng'}</Text>
+              <Text style={styles.comment}>
+                {item.serviceNames} · {item.stars}/5
+              </Text>
               <Text style={styles.comment}>{item.content}</Text>
+              {item.imageUrl ? (
+                <Image source={{ uri: item.imageUrl }} style={styles.photo} />
+              ) : null}
               <TextInput
                 value={replies[item.id] || ''}
                 onChangeText={value =>
@@ -89,6 +105,7 @@ export function FeedbackScreen({ navigation }: { navigation: any }) {
                 multiline
               />
               <Button
+                disabled={mutation.busy || !replies[item.id]?.trim()}
                 title="Gửi phản hồi"
                 color={colors.teal}
                 onPress={() => reply(item)}
@@ -102,6 +119,7 @@ export function FeedbackScreen({ navigation }: { navigation: any }) {
 }
 
 const styles = StyleSheet.create({
+  photo: { width: '100%', height: 160, borderRadius: 12 },
   screen: { flex: 1, backgroundColor: colors.bg },
   list: { padding: spacing.lg },
   card: {

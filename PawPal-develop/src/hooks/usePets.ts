@@ -35,12 +35,14 @@ export function usePets(ownerId: string) {
         },
         reason => {
           if (active) {
+            setItems([]);
             setError(errorMessage(reason));
             setLoading(false);
           }
         },
       );
     } catch (reason) {
+      setItems([]);
       setError(errorMessage(reason));
       setLoading(false);
     }
@@ -71,6 +73,7 @@ export function usePets(ownerId: string) {
       }
     }
   }, []);
+  const clearActionError = useCallback(() => setActionError(''), []);
   return {
     items,
     loading,
@@ -78,7 +81,7 @@ export function usePets(ownerId: string) {
     error,
     actionError,
     retry: () => setAttempt(value => value + 1),
-    clearActionError: () => setActionError(''),
+    clearActionError,
     save: (draft: api.PetDraft, original?: api.Pet) =>
       mutate(() => api.savePet(draft, original)),
     remove: (original: api.Pet) => mutate(() => api.deletePet(original)),

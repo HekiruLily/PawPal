@@ -1,3 +1,5 @@
+import { useStore } from '../hooks/useStore';
+import { storeStatus } from '../utils/store';
 import type { CustomerScreenProps } from '../navigation/types';
 import React from 'react';
 import {
@@ -38,6 +40,7 @@ import { colors, ui } from '../theme';
 import { fonts } from '../theme/typography';
 
 export function HomeScreen({ navigation }: CustomerScreenProps<'Home'>) {
+  const store = useStore();
   const { width } = useWindowDimensions();
   const compact = width <= 360;
   const [detail, setDetail] = React.useState<number | null>(null);
@@ -45,7 +48,7 @@ export function HomeScreen({ navigation }: CustomerScreenProps<'Home'>) {
   const profile = useProfile();
   const services = useServices();
   const appointments = useAppointments(false, { view: 'upcoming', size: 1 });
-  const team = useGroomers(false);
+  const team = useGroomers(false, 30000);
   const name = (profile.profile?.name || user?.name || 'bạn')
     .trim()
     .split(' ')
@@ -158,6 +161,28 @@ export function HomeScreen({ navigation }: CustomerScreenProps<'Home'>) {
             </Pressable>
           ))}
         </View>
+        <Pressable
+          accessibilityRole="button"
+          style={[ui.card, ui.row]}
+          onPress={() =>
+            navigation.navigate(ROUTES.STORE_DETAIL, { store: store.data })
+          }
+        >
+          <Feather name="home" size={20} color={colors.tealDark} />
+          <View style={ui.grow}>
+            <Text style={ui.label}>
+              {store.data?.name || 'Thông tin cửa hàng'}
+            </Text>
+            <Text style={ui.meta}>
+              {store.data
+                ? storeStatus(store.data)
+                : store.loading
+                ? 'Đang tải…'
+                : 'Xem địa chỉ và giờ hoạt động'}
+            </Text>
+          </View>
+          <Feather name="chevron-right" size={17} color={colors.ink} />
+        </Pressable>
         <View style={ui.between}>
           <Text style={ui.heading}>Lịch sắp tới</Text>
           <ActionButton
@@ -173,7 +198,7 @@ export function HomeScreen({ navigation }: CustomerScreenProps<'Home'>) {
           />
         </View>
         <DataState
-          loading={appointments.loading}
+          loading={appointments.loading && !next}
           error={appointments.error}
           onRetry={appointments.reload}
         />
@@ -292,7 +317,7 @@ export function HomeScreen({ navigation }: CustomerScreenProps<'Home'>) {
           <Text style={ui.heading}>Đội ngũ chăm sóc</Text>
         </View>
         <DataState
-          loading={team.loading}
+          loading={team.loading && !team.data}
           error={team.error}
           onRetry={team.reload}
         />

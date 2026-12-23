@@ -1,18 +1,14 @@
-import {
-  get,
-  onValue,
-  ref,
-  runTransaction,
-  set,
-} from 'firebase/database';
+import { get, onValue, ref, runTransaction, set } from 'firebase/database';
 import { deletePet, observePets, savePet } from '../src/services/petService';
-import { saveService } from '../src/services/serviceService';
+import { observeServices, saveService } from '../src/services/serviceService';
 import { cloudinaryConfig } from '../src/services/firebaseConfig';
+import { thumbnailUrl } from '../src/components/Thumbnail';
 import { uploadImage } from '../src/services/uploadService';
 
+let mockUid = 'alice';
 jest.mock('../src/services/firebaseService', () => ({
   getFirebase: () => ({
-    auth: { currentUser: { uid: 'alice' } },
+    auth: { currentUser: { uid: mockUid } },
     database: {},
   }),
 }));
@@ -43,9 +39,16 @@ const service = {
   imageURL: '',
   active: true,
 };
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  mockUid = 'alice';
+  jest.clearAllMocks();
+});
 test('scopes pet CRUD to the authenticated user, ignoring injected owner and id', async () => {
-  const saved = await savePet({ ...pet, ownerId: 'bob', id: 'forged' } as typeof pet);
+  const saved = await savePet({
+    ...pet,
+    ownerId: 'bob',
+    id: 'forged',
+  } as typeof pet);
   expect(ref).toHaveBeenCalledWith({}, 'pets/alice');
   expect(set).toHaveBeenCalledWith(expect.anything(), {
     ...pet,
@@ -53,13 +56,64 @@ test('scopes pet CRUD to the authenticated user, ignoring injected owner and id'
     age: 2,
     ownerId: 'alice',
   });
-  await expect(deletePet({ ...saved, ownerId: 'bob' })).rejects.toThrow('tài khoản');
+  await expect(deletePet({ ...saved, ownerId: 'bob' })).rejects.toThrow(
+    'tài khoản',
+  );
   expect(runTransaction).not.toHaveBeenCalled();
 });
-test('returns the Firebase unsubscribe function to callers', () => {
-  const unsubscribe = jest.fn();
-  (onValue as jest.Mock).mockReturnValue(unsubscribe);
-  expect(observePets(jest.fn(), jest.fn())).toBe(unsubscribe);
+test.each([observePets, observeServices])(
+  'shares only live subscriptions and reuses unchanged rows',
+  observe => {
+    const stop = jest.fn();
+    (onValue as jest.Mock).mockReturnValue(stop);
+    const left = jest.fn(),
+      right = jest.fn();
+    const off = observe(left, jest.fn());
+    const emit = (name: string) =>
+      (onValue as jest.Mock).mock.calls[0][1]([
+        { key: 'a', val: () => ({ name }) },
+        { key: 'b', val: () => ({ name: 'stable' }) },
+      ]);
+    emit('A');
+    const detach = observe(right, jest.fn());
+    expect(onValue).toHaveBeenCalledTimes(1);
+    expect(right.mock.calls[0][0]).toBe(left.mock.calls[0][0]);
+    off();
+    expect(stop).not.toHaveBeenCalled();
+    emit('B');
+    expect(left).toHaveBeenCalledTimes(1);
+    expect(right.mock.calls[1][0][0].name).toBe('B');
+    expect(right.mock.calls[1][0][1]).toBe(right.mock.calls[0][0][1]);
+    detach();
+    expect(stop).toHaveBeenCalledTimes(1);
+    const fresh = jest.fn();
+    const end = observe(fresh, jest.fn());
+    expect(fresh).not.toHaveBeenCalled();
+    expect(onValue).toHaveBeenCalledTimes(2);
+    end();
+  },
+);
+test('drops cached pets on account change and evicts failed streams', () => {
+  const stop = jest.fn(),
+    fail = jest.fn(),
+    next = jest.fn();
+  (onValue as jest.Mock).mockReturnValue(stop);
+  const unsubscribe = observePets(jest.fn(), fail);
+  const calls = (onValue as jest.Mock).mock.calls;
+  calls[0][1]([{ key: 'a', val: () => pet }]);
+  mockUid = 'bob';
+  const off = observePets(next, fail);
+  expect(stop).toHaveBeenCalledTimes(1);
+  calls[0][1]([]);
+  expect(next).not.toHaveBeenCalled();
+  calls[1][2](new Error('denied'));
+  expect(fail).toHaveBeenCalledTimes(1);
+  const retry = observePets(next, fail);
+  expect(onValue).toHaveBeenCalledTimes(3);
+  unsubscribe();
+  off();
+  retry();
+  expect(stop).toHaveBeenCalledTimes(3);
 });
 test('rejects a stale service editor before starting a transaction', async () => {
   (get as jest.Mock).mockResolvedValue({
@@ -159,9 +213,18 @@ describe('unsigned image upload', () => {
   test('rejects an image from a different cloud account', async () => {
     (globalThis.fetch as jest.Mock).mockResolvedValue({
       ok: true,
-      json: async () => ({ secure_url: 'https://res.cloudinary.com/other/image/upload/p.jpg' }),
+      json: async () => ({
+        secure_url: 'https://res.cloudinary.com/other/image/upload/p.jpg',
+      }),
     });
-    await expect(uploadImage({ uri: 'file:///p.jpg', name: 'p.jpg', type: 'image/jpeg', size: 100 })).rejects.toThrow('Không thể tải ảnh');
+    await expect(
+      uploadImage({
+        uri: 'file:///p.jpg',
+        name: 'p.jpg',
+        type: 'image/jpeg',
+        size: 100,
+      }),
+    ).rejects.toThrow('Không thể tải ảnh');
   });
   test('rejects oversized files before a network call', async () => {
     await expect(
@@ -191,11 +254,37 @@ describe('unsigned image upload', () => {
 });
 
 test('editing a service preserves its package membership', async () => {
-  (get as jest.Mock).mockResolvedValue({ exists: () => true, val: () => ({revision: 2}) });
-  (runTransaction as jest.Mock).mockImplementation(async (_ref, change) => {
-    const updated = change({revision: 2});
-    expect(updated.packageItems).toEqual({bath: true});
-    return {committed: true};
+  (get as jest.Mock).mockResolvedValue({
+    exists: () => true,
+    val: () => ({ revision: 2 }),
   });
-  await saveService(service, {...service, id: 'pkg', price: 180000, duration: 60, revision: 2, packageItems: {bath: true}});
+  (runTransaction as jest.Mock).mockImplementation(async (_ref, change) => {
+    const updated = change({ revision: 2 });
+    expect(updated.packageItems).toEqual({ bath: true });
+    return { committed: true };
+  });
+  await saveService(service, {
+    ...service,
+    id: 'pkg',
+    price: 180000,
+    duration: 60,
+    revision: 2,
+    packageItems: { bath: true },
+  });
+});
+
+test('thumbnails have stable cache URLs and do not rewrite signed or transformed images', () => {
+  const root = 'https://res.cloudinary.com/pawpal/image/upload/';
+  const photo = 'v123/pets/bo.jpg';
+  const small = thumbnailUrl(root + photo, 320);
+  expect(small).toBe(root + 'c_limit,w_320,h_320,q_auto/' + photo);
+  for (const url of [
+    small,
+    root + 's--sig--/' + photo,
+    root + photo + '?sig=abc',
+    'file:///a.jpg',
+    'https://example.com/v123/a.jpg',
+  ]) {
+    expect(thumbnailUrl(url, 180)).toBe(url);
+  }
 });

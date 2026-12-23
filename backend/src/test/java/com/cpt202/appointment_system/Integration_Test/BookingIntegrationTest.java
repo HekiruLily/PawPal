@@ -43,7 +43,321 @@ class BookingIntegrationTest {
     Pet pet, otherPet;
     Groomer groomer;
     ServiceType bath, nails;
+    @Autowired StoreService stores;
+    @Autowired InvoiceRepo invoiceRepo;
+    @Autowired InvoiceService invoiceService;
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
+    @Autowired ServiceReviewRepo reviewRepo;
+
+    @Test void storeRejectsUnsafeImagesAndInvalidHours() {
+        assertThrows(ApiException.class, () -> StoreService.image("https://example.org/p.jpg"));
+        long version = stores.get().getVersion();
+        for (String range : List.of("10:30-10:00", "10:00-10:00", "09:15-11:00", "08:00-24:00")) {
+            assertThrows(ApiException.class, () -> stores.hours(new StoreService.Hours(version, Map.of(7,range))));
+        }
+        assertEquals(version,stores.get().getVersion());
+        StoreService.Window window = new StoreService.Window(480, 600);
+        assertTrue(window.accepts(480,120));
+        assertFalse(window.accepts(480,121));
+    }
+
+    @Test void storeHoursAndClosureGuardBothSlotsAndWrites() throws Exception {
+        BookingForm f=form(pet,bath);
+        LocalDate date=f.getStartTime().toLocalDate();
+        int day=date.getDayOfWeek().getValue();
+        Store original=stores.get();
+        Map<Integer,String> before=new TreeMap<>(original.getHours());
+        try {
+            mvc.perform(get("/api/store").session(session(customer))).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.name").value("PawPal"));
+            mvc.perform(put("/maintain/api/store/hours").session(session(customer))
+                    .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isForbidden());
+            Store shortDay=stores.hours(new StoreService.Hours(original.getVersion(),Map.of(day,"10:00-11:00")));
+            assertEquals(1,booking.slots(customer,date,f).size());
+            assertTrue(booking.slots(customer,date.plusDays(1),f).isEmpty());
+            assertThrows(ApiException.class,()->stores.hours(new StoreService.Hours(original.getVersion(),before)));
+            Store closed=stores.closure(new StoreService.Closure(shortDay.getVersion(),date,null,"Nghỉ lễ"));
+            assertTrue(booking.slots(customer,date,f).isEmpty());
+            assertEquals(1, booking.slots(customer,date.plusWeeks(1),f).size());
+            assertThrows(ApiException.class,()->booking.create(customer,f));
+            Store opened=stores.remove(date,closed.getVersion());
+            booking.create(customer,f);
+            assertEquals(409,assertThrows(ApiException.class,()->stores.closure(
+                new StoreService.Closure(opened.getVersion(),date,null,"Nghỉ"))).getStatus());
+            assertEquals(409,assertThrows(ApiException.class,()->stores.hours(
+                new StoreService.Hours(opened.getVersion(),Map.of(day,"10:00-10:30")))).getStatus());
+        } finally {
+            if(stores.get().getClosures().containsKey(date)) stores.remove(date,stores.get().getVersion());
+            stores.hours(new StoreService.Hours(stores.get().getVersion(),before));
+        }
+    }
+
+    @Test void confirmationChecksImportedSchedulesAndReassignment() {
+        BookingForm f = form(pet,bath);
+        LocalDate date = f.getStartTime().toLocalDate();
+        Store initial = stores.get();
+        Map<Integer,String> before = new TreeMap<>(initial.getHours());
+        try {
+            Store closed = stores.closure(new StoreService.Closure(initial.getVersion(),date,null,"Nghỉ"));
+            // A pending record imported outside the application can predate these rules.
+            Appointment a = row("pending",f.getStartTime().toInstant());
+            assertEquals(409,assertThrows(ApiException.class, () ->
+                    booking.transition(manager,a.getAid(),"accepted",null,a.getVersion())).getStatus());
+            assertEquals(409,assertThrows(ApiException.class, () ->
+                    booking.transition(manager,a.getAid(),null,groomer.getGid(),a.getVersion())).getStatus());
+            assertEquals("pending",appointments.findById(a.getAid()).orElseThrow().getStatus());
+            stores.remove(date,closed.getVersion());
+            appointments.deleteAll();
+            stores.hours(new StoreService.Hours(stores.get().getVersion(),Map.of(date.getDayOfWeek().getValue(),"10:00-10:30")));
+            Appointment tooLong = row("pending",f.getStartTime().toInstant());
+            assertEquals(409,assertThrows(ApiException.class, () ->
+                    booking.transition(manager,tooLong.getAid(),"confirmed",null,tooLong.getVersion())).getStatus());
+            assertEquals("pending",appointments.findById(tooLong.getAid()).orElseThrow().getStatus());
+        } finally {
+            if (stores.get().getClosures().containsKey(date)) stores.remove(date,stores.get().getVersion());
+            stores.hours(new StoreService.Hours(stores.get().getVersion(),before));
+        }
+    }
+
+    @Test void confirmationRechecksStaffQualificationAvailabilityAndConflicts() {
+        Instant start=form(pet,bath).getStartTime().toInstant();
+        Appointment a=row("pending",start);
+        groomer.setAcceptingAppointments(false);
+        groomers.saveAndFlush(groomer);
+        assertEquals(409,assertThrows(ApiException.class,()->booking.transition(manager,a.getAid(),"confirmed",null,a.getVersion())).getStatus());
+        groomer.setAcceptingAppointments(true);
+        groomer.setVeterinary(true);
+        groomers.saveAndFlush(groomer);
+        assertEquals(409,assertThrows(ApiException.class,()->booking.transition(manager,a.getAid(),"confirmed",null,a.getVersion())).getStatus());
+        groomer.setVeterinary(false);
+        groomers.saveAndFlush(groomer);
+        Appointment collision=row("confirmed",start);
+        collision.setPet(otherPet); collision.setUser(other);
+        collision = appointments.saveAndFlush(collision);
+        assertEquals(409,assertThrows(ApiException.class,()->booking.transition(manager,a.getAid(),"confirmed",null,a.getVersion())).getStatus());
+        Groomer second=new Groomer();
+        second.setName("Mai"); second.setGender("Nữ"); second.setRank(1); second.setAcceptingAppointments(true);
+        groomers.saveAndFlush(second);
+        collision.setGroomer(second); collision.setPet(pet); collision.setUser(customer);
+        collision = appointments.saveAndFlush(collision);
+        assertEquals(409,assertThrows(ApiException.class,()->booking.transition(manager,a.getAid(),"confirmed",null,a.getVersion())).getStatus());
+        appointments.delete(collision);
+        assertEquals("confirmed",booking.transition(manager,a.getAid(),"confirmed",null,a.getVersion()).get("status"));
+    }
+
+    @Autowired StoreRepo storeRepo;
+
+    @Test void sharedScheduleConfirmationPreservesAssignedStaffAndUsesOneScheduleStatement() {
+        Groomer second = new Groomer();
+        second.setName("Mai"); second.setGender("Nữ"); second.setRank(1);
+        second.setAcceptingAppointments(true);
+        groomers.saveAndFlush(second);
+        Appointment pending = row("pending", form(pet, bath).getStartTime().toInstant());
+        pending.setGroomer(second);
+        pending = appointments.saveAndFlush(pending);
+        var stats = entityManagerFactory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        stats.clear();
+        try {
+            var result = booking.transition(manager, pending.getAid(), "confirmed", null, pending.getVersion());
+            assertEquals(second.getGid(), result.get("groomerId"));
+            assertEquals("confirmed", result.get("status"));
+            // Shared schedule, conflict lock, appointment details, update and notification.
+            assertEquals(5L, stats.getPrepareStatementCount());
+        } finally { stats.setStatisticsEnabled(false); }
+    }
+
+    @Test void pauseStillAllowsConfirmationOfAnExistingVisit() {
+        BookingForm f = form(pet,bath);
+        Appointment pending = row("pending",f.getStartTime().toInstant());
+        var tx = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        boolean active = stores.get().isActive();
+        try {
+            tx.executeWithoutResult(status -> storeRepo.forUpdate().setActive(false));
+            assertTrue(booking.slots(customer,f.getStartTime().toLocalDate(),f).isEmpty());
+            assertEquals("confirmed",booking.transition(manager,pending.getAid(),"confirmed",null,pending.getVersion()).get("status"));
+        } finally {
+            tx.executeWithoutResult(status -> storeRepo.forUpdate().setActive(active));
+        }
+    }
+
+    @Test void hoursWriteBeforeConfirmation() throws Exception { raceStoreFirst(false); }
+    @Test void closureWriteBeforeConfirmation() throws Exception { raceStoreFirst(true); }
+
+    private void raceStoreFirst(boolean closure) throws Exception {
+        BookingForm f = form(pet,bath);
+        LocalDate date = f.getStartTime().toLocalDate();
+        Appointment a = row("pending",f.getStartTime().toInstant());
+        Store initial = stores.get();
+        var tx = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        CountDownLatch started = new CountDownLatch(1);
+        try {
+            // Hold the same exclusive lock as an admin edit, then let confirmation contend for it.
+            var confirmation = new java.util.concurrent.atomic.AtomicReference<Future<Map<String,Object>>>();
+            ApiException failure = assertThrows(ApiException.class, () -> tx.executeWithoutResult(status -> {
+                storeRepo.forUpdate();
+                confirmation.set(pool.submit(() -> {
+                    started.countDown();
+                    return booking.transition(manager,a.getAid(),"confirmed",null,a.getVersion());
+                }));
+                try { assertTrue(started.await(3,TimeUnit.SECONDS)); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new AssertionError(e); }
+                assertThrows(TimeoutException.class, () -> confirmation.get().get(150,TimeUnit.MILLISECONDS));
+                if (closure) stores.closure(new StoreService.Closure(initial.getVersion(),date,null,"Nghỉ"));
+                else stores.hours(new StoreService.Hours(initial.getVersion(),Map.of(date.getDayOfWeek().getValue(),"11:00-18:00")));
+            }));
+            assertEquals(409,failure.getStatus());
+            assertEquals("confirmed",confirmation.get().get(5,TimeUnit.SECONDS).get("status"));
+            Store actual = stores.get();
+            assertEquals(initial.getVersion(),actual.getVersion());
+            assertEquals(initial.getClosures(),actual.getClosures());
+            assertEquals(initial.getHours(),actual.getHours());
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test void confirmationAndHoursSerialize() throws Exception { raceConfirmation(false); }
+    @Test void confirmationAndClosureSerialize() throws Exception { raceConfirmation(true); }
+
+    private void raceConfirmation(boolean closure) throws Exception {
+        BookingForm f=form(pet,bath);
+        LocalDate date=f.getStartTime().toLocalDate();
+        Appointment a=row("pending",f.getStartTime().toInstant());
+        Store initial=stores.get();
+        var tx=new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        ExecutorService pool=Executors.newFixedThreadPool(2);
+        CountDownLatch held=new CountDownLatch(1), release=new CountDownLatch(1), writing=new CountDownLatch(1);
+        try {
+            Future<?> confirm=pool.submit(()->tx.executeWithoutResult(status->{
+                booking.transition(manager,a.getAid(),"confirmed",null,a.getVersion());
+                held.countDown();
+                try { assertTrue(release.await(5,TimeUnit.SECONDS)); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new AssertionError(e); }
+            }));
+            assertTrue(held.await(5,TimeUnit.SECONDS));
+            Future<?> change=pool.submit(()->{
+                writing.countDown();
+                if (closure) return stores.closure(new StoreService.Closure(initial.getVersion(),date,null,"Nghỉ"));
+                return stores.hours(new StoreService.Hours(initial.getVersion(),Map.of(date.getDayOfWeek().getValue(),"10:00-10:30")));
+            });
+            assertTrue(writing.await(3,TimeUnit.SECONDS));
+            assertThrows(TimeoutException.class,()->change.get(150,TimeUnit.MILLISECONDS));
+            release.countDown();
+            confirm.get(5,TimeUnit.SECONDS);
+            ExecutionException conflict=assertThrows(ExecutionException.class,()->change.get(5,TimeUnit.SECONDS));
+            assertEquals(409,((ApiException)conflict.getCause()).getStatus());
+            assertEquals("confirmed",appointments.findById(a.getAid()).orElseThrow().getStatus());
+            assertEquals(initial.getHours(),stores.get().getHours());
+            assertEquals(initial.getClosures(),stores.get().getClosures());
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    @Test void missingGroomerOnDetachedLegacyAppointmentCannotIssueInvoice() {
+        Appointment a = row("confirmed", Instant.now().minusSeconds(7200));
+        // Simulate an inconsistent legacy object without disabling the database foreign key.
+        a.setGroomer(null);
+        var tx = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        ApiException failure = assertThrows(ApiException.class, () ->
+                tx.executeWithoutResult(status -> invoiceService.issue(a,manager,"cash")));
+        assertEquals(409, failure.getStatus());
+        assertFalse(invoiceRepo.existsById(a.getAid()));
+        assertEquals("confirmed", appointments.findById(a.getAid()).orElseThrow().getStatus());
+    }
+
+    @Test void blankGroomerNameBlocksCompletionWithoutChangingTheBooking() {
+        groomer.setName("  ");
+        groomers.saveAndFlush(groomer);
+        Appointment a = row("confirmed", Instant.now().minusSeconds(7200));
+        assertEquals(409, assertThrows(ApiException.class, () ->
+                booking.transition(manager,a.getAid(),"completed",null,a.getVersion(),"cash")).getStatus());
+        assertFalse(invoiceRepo.existsById(a.getAid()));
+        assertEquals("confirmed", appointments.findById(a.getAid()).orElseThrow().getStatus());
+    }
+
+    @Test void noReviewForLegacyCompletionWithoutInvoice() throws Exception {
+        Appointment a = row("completed", Instant.now().minusSeconds(7200));
+        String path = "/api/appointments/" + a.getAid();
+        mvc.perform(get(path+"/invoice").session(session(customer))).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.paid").value(false)).andExpect(jsonPath("$.data.canReview").value(false));
+        mvc.perform(post(path+"/review").session(session(customer)).contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(Map.of("stars",4)))).andExpect(status().isBadRequest());
+        assertFalse(reviewRepo.existsById(a.getAid()));
+    }
+
+    @Test void invoiceReadsOneStatementAndKeepsTransferOwnership() {
+        Appointment a = row("confirmed", Instant.now().minusSeconds(7200));
+        booking.transition(manager, a.getAid(), "completed", null, a.getVersion(), "transfer");
+        var stats = entityManagerFactory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true); stats.clear();
+        try {
+            var receipt = invoiceService.find(a.getAid(), customer);
+            assertEquals(true, receipt.get("canReview"));
+            assertEquals("transfer", ((Invoice)receipt.get("invoice")).getMethod());
+            assertEquals(1L, stats.getPrepareStatementCount());
+            assertEquals(false, invoiceService.find(a.getAid(), manager).get("canReview"));
+        } finally { stats.setStatisticsEnabled(false); }
+    }
+
+    @Test void storeConflictScanKeepsOpenLegacyVisitsAndExcludesAdjacentDays() {
+        LocalDate date = LocalDate.now(ApiViews.ZONE).plusDays(4);
+        Instant start = date.atStartOfDay(ApiViews.ZONE).toInstant();
+        row("cancelled", start.plusSeconds(60));
+        row("accepted", start);
+        row("confirmed", start.plusSeconds(86400));
+        var visits = appointments.upcomingForStore(Timestamp.from(Instant.now()),
+                Timestamp.from(start), Timestamp.from(start.plusSeconds(86400)));
+        assertEquals(1, visits.size());
+        assertEquals(start, visits.get(0).getStartTime().toInstant());
+    }
+
+    @Test void completionInvoiceAndReviewRespectOwnershipAndSingleSubmission() throws Exception {
+        Appointment a=row("confirmed",Instant.now().minusSeconds(7200));
+        String path="/api/appointments/"+a.getAid();
+        String payload=json.writeValueAsString(Map.of("stars",5,"content","Tốt"));
+        mvc.perform(post(path+"/review").session(session(customer)).contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(path+"/invoice").session(session(customer))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.canReview").value(false));
+        for (String method : Arrays.asList(null, "card", "")) {
+            assertThrows(ApiException.class,()->booking.transition(manager,a.getAid(),"completed",null,a.getVersion(),method));
+            assertFalse(invoiceRepo.existsById(a.getAid()));
+        }
+        mvc.perform(post("/maintain/api/appointments/"+a.getAid()+"/status").session(session(manager))
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                "status","completed","version",a.getVersion(),"paymentMethod","cash")))).andExpect(status().isOk());
+        mvc.perform(get(path+"/invoice").session(session(customer))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.canReview").value(true))
+                .andExpect(jsonPath("$.data.invoice.amount").value(180000)).andExpect(jsonPath("$.data.invoice.method").value("cash"));
+        mvc.perform(get(path+"/invoice").session(session(manager))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.canReview").value(false));
+        mvc.perform(post(path+"/review").session(session(manager)).contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isForbidden());
+        assertEquals(180000L,reports.report("all",null,null).get("collected"));
+        mvc.perform(get(path+"/invoice").session(session(other))).andExpect(status().isNotFound());
+        mvc.perform(post(path+"/review").session(session(other)).contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isNotFound());
+        mvc.perform(post(path+"/review").session(session(customer)).contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isOk());
+        mvc.perform(post(path+"/review").session(session(customer)).contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isConflict());
+        mvc.perform(get(path+"/invoice").session(session(customer))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.canReview").value(false)).andExpect(jsonPath("$.data.review.stars").value(5));
+        mvc.perform(get(path+"/review").session(session(other))).andExpect(status().isNotFound());
+        String reply="/maintain/api/feedback/"+a.getAid()+"/reply";
+        String text=json.writeValueAsString(Map.of("reply","Cảm ơn"));
+        mvc.perform(put(reply).session(session(customer)).contentType(MediaType.APPLICATION_JSON).content(text)).andExpect(status().isForbidden());
+        mvc.perform(put(reply).session(session(manager)).contentType(MediaType.APPLICATION_JSON).content(text)).andExpect(status().isOk());
+        mvc.perform(put(reply).session(session(manager)).contentType(MediaType.APPLICATION_JSON).content(text)).andExpect(status().isConflict());
+        mvc.perform(get(path+"/review").session(session(customer))).andExpect(jsonPath("$.data.reply").value("Cảm ơn"));
+    }
+
     @BeforeEach void setup() {
+        reviewRepo.deleteAll(); invoiceRepo.deleteAll();
         notifications.deleteAll(); resets.deleteAll(); appointments.deleteAll(); pets.deleteAll(); services.deleteAll(); groomers.deleteAll(); users.deleteAll();
         customer = users.save(new User("customer", "password", 0)); other = users.save(new User("other", "password", 0)); manager = users.save(new User("manager", "password", 1));
         pet = pet(customer, "Bơ"); otherPet = pet(other, "Miu");
@@ -272,6 +586,24 @@ class BookingIntegrationTest {
         Map<String,Object> tomorrow = reports.report("all", day.plusDays(1), day.plusDays(1), true);
         assertEquals(0L, tomorrow.get("totalAppointments"));
     }
+    @Test void dashboardMatchesReportAndGlobalTotalsEvenForEmptyPeriod() {
+        for (String period : List.of("7", "all")) {
+            Map<String,Object> expected = reports.dashboard(period, true);
+            Map<String,Object> actual = reports.dashboardSummary(period);
+            assertEquals(new java.util.ArrayList<>((java.util.Collection<?>)expected.remove("daily")), new java.util.ArrayList<>((java.util.Collection<?>)actual.remove("daily")));
+            assertEquals(expected, actual);
+            if ("7".equals(period)) booking.create(customer, form(pet, bath));
+        }
+    }
+    @Test void homeReturnsOnlyOwnersNextActiveVisit() {
+        booking.create(customer, form(pet, bath));
+        assertTrue(booking.nextForCustomer(other).isEmpty());
+        assertEquals(booking.list(customer, false, null, null, 0, 1, "upcoming"), booking.nextForCustomer(customer));
+        assertFalse(catalog.groomers(false, null).get(0).containsKey("upcomingAppointmentCount"));
+        Appointment row = appointments.findAll().get(0);
+        row.setStatus("cancelled"); appointments.saveAndFlush(row);
+        assertTrue(booking.nextForCustomer(customer).isEmpty());
+    }
     @Test void upcomingStaffCountsUseOnlyFutureOpenAppointments() {
         booking.create(customer, form(pet, bath));
         assertEquals(1L, catalog.groomers(true, null).get(0).get("upcomingAppointmentCount"));
@@ -319,6 +651,26 @@ class BookingIntegrationTest {
         bath.setDiscountPercent(15); bath.setPromotionStart(LocalDate.now(ApiViews.ZONE)); bath.setPromotionEnd(LocalDate.now(ApiViews.ZONE).plusDays(6)); services.save(bath);
         BookingForm f = form(pet, bath); assertEquals(153000L, f.getExpectedTotal());
         assertEquals(27000L, booking.create(customer, f).get("discount"));
+    }
+    @Test void concurrentConfirmationFromTwoSessionsCommitsOnce() throws Exception {
+        booking.create(customer, form(pet, bath));
+        Appointment row = appointments.findAll().get(0);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CyclicBarrier gate = new CyclicBarrier(2);
+        try {
+            Callable<Integer> confirm = () -> {
+                var login = session(manager);
+                gate.await(5, TimeUnit.SECONDS);
+                return mvc.perform(post("/maintain/api/appointments/" + row.getAid() + "/status").session(login)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"confirmed\",\"version\":" + row.getVersion() + "}"))
+                        .andReturn().getResponse().getStatus();
+            };
+            var first = pool.submit(confirm);
+            var second = pool.submit(confirm);
+            assertEquals(Set.of(200,409), new HashSet<>(List.of(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS))));
+            assertEquals("confirmed", appointments.findAll().get(0).getStatus());
+        } finally { pool.shutdownNow(); }
     }
     @Test void simultaneousRequestsForSameSlotHaveOnlyOneWinner() throws Exception {
         BookingForm a = form(pet, bath), b = form(otherPet, bath);
@@ -458,6 +810,24 @@ class BookingIntegrationTest {
         Pet p = new Pet(); p.setName("Lu"); p.setType("Chó"); p.setSize("Nhỏ"); p.setAge(2); p.setBreed("Poodle"); p.setNotes("Sợ máy sấy");
         assertEquals("Poodle", catalog.savePet(customer, null, p).get("breed"));
     }
+    @Test void slotPreviewKeepsIdleStaffAndConflictsWithPausedStaff() {
+        BookingForm f = form(pet, bath);
+        LocalDate date = f.getStartTime().toLocalDate();
+        var created = booking.create(customer, f);
+        Groomer booked = groomers.findById((Integer)created.get("groomerId")).orElseThrow();
+        booked.setAcceptingAppointments(false);
+        groomers.saveAndFlush(booked);
+        Groomer idle = new Groomer();
+        idle.setName("QA Idle"); idle.setGender("Nam"); idle.setRank(1); idle.setVeterinary(false); idle.setAcceptingAppointments(true);
+        idle = groomers.saveAndFlush(idle);
+        f.setGroomerId(idle.getGid());
+        var times = booking.slots(customer, date, f);
+        assertFalse(times.isEmpty());
+        assertTrue(times.stream().noneMatch(slot -> slot.get("startTime").equals(f.getStartTime())));
+        booking.cancel(customer, (Integer)created.get("aid"), (Long)created.get("version"));
+        assertTrue(booking.slots(customer, date, f).stream().anyMatch(slot -> slot.get("startTime").equals(f.getStartTime())));
+    }
+
     @Test void slotsRespectTotalDurationAndPetSchedule() {
         BookingForm f = form(pet, bath, nails);
         LocalDate date = f.getStartTime().toLocalDate();

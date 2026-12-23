@@ -70,9 +70,10 @@ export function useBooking(
         if (active) setLoading(false);
       }
     }
-    load();
+    const timer = setTimeout(load, 90);
     return () => {
       active = false;
+      clearTimeout(timer);
     };
   }, [
     petId,

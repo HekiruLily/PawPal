@@ -6,6 +6,7 @@ import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 import com.cpt202.appointment_system.Common.Result;
+import com.cpt202.appointment_system.Common.AppointmentStatus;
 import com.cpt202.appointment_system.Models.*;
 import com.cpt202.appointment_system.Services.UserService;
 
@@ -57,9 +58,20 @@ public class ManagerController {
     public Result<?> appointment(@org.springframework.web.bind.annotation.PathVariable Integer aid, javax.servlet.http.HttpSession session) {
         return Result.success(booking.detail(sessions.manager(session), aid), "OK");
     }
+    // Reject duplicate submissions before acquiring a connection. SQL checks the version across servers.
+    private final java.util.Set<Integer> confirming = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     @PostMapping("/api/appointments/{aid}/status")
     public Result<?> status(@org.springframework.web.bind.annotation.PathVariable Integer aid, @RequestBody AppointmentStatusForm input, javax.servlet.http.HttpSession session) {
-        return Result.success(booking.transition(sessions.manager(session), aid, input.getStatus(), input.getGroomerId(), input.getVersion()), "OK");
+        User manager = sessions.manager(session);
+        boolean confirm = input.getStatus() != null && "confirmed".equals(AppointmentStatus.normalize(input.getStatus()));
+        if (confirm && !confirming.add(aid))
+            throw new com.cpt202.appointment_system.Common.ApiException(409, "Lịch đang được xác nhận. Vui lòng tải lại.");
+        try {
+            return Result.success(booking.transition(manager, aid, input.getStatus(), input.getGroomerId(), input.getVersion(), input.getPaymentMethod()), "OK");
+        } finally {
+            if (confirm) confirming.remove(aid);
+        }
     }
     @PostMapping("/api/appointments/{aid}/assign")
     public Result<?> assign(@org.springframework.web.bind.annotation.PathVariable Integer aid, @RequestBody AppointmentStatusForm input, javax.servlet.http.HttpSession session) {
@@ -83,7 +95,7 @@ public class ManagerController {
     }
     @GetMapping("/api/dashboard")
     public Result<?> dashboard(@RequestParam(defaultValue="7") String period, @RequestParam(defaultValue="false") boolean summary, javax.servlet.http.HttpSession session) {
-        sessions.manager(session); return Result.success(reports.dashboard(period, summary), "OK");
+        sessions.manager(session); return Result.success(summary ? reports.dashboardSummary(period) : reports.dashboard(period, false), "OK");
     }
     @GetMapping("/api/users")
     public Result<?> users(@RequestParam(required=false) String q, javax.servlet.http.HttpSession session) {

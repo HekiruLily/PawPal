@@ -46,8 +46,10 @@ class FirebaseBridgeIntegrationTest {
         price = 180000; active = true; manager = false;
         when(firebase.verify("valid")).thenReturn(new FirebaseService.Identity("alice", "alice@pawpal.test"));
         when(firebase.verify("invalid")).thenThrow(new ApiException(401, "Invalid token"));
-        when(firebase.authenticate(anyString())).thenAnswer(call -> {
+        when(firebase.authenticate(anyString(), any())).thenAnswer(call -> {
             FirebaseService.Identity identity = firebase.verify(call.getArgument(0));
+            java.util.function.Consumer<String> lookup = call.getArgument(1);
+            lookup.accept(identity.uid());
             return new FirebaseService.AuthenticatedAccount(identity,
                     firebase.readMany(List.of("roles/" + identity.uid(), "users/" + identity.uid())));
         });
@@ -58,6 +60,11 @@ class FirebaseBridgeIntegrationTest {
             if (path.equals("pets/alice/-pet")) return json.readTree("{\"ownerId\":\"alice\",\"name\":\"Bơ\",\"species\":\"Chó\",\"size\":\"Vừa\",\"age\":4}");
             if (path.equals("services/-service")) return json.valueToTree(Map.of("name", "Tắm", "category", "Tắm", "price", price, "duration", 60, "active", active));
             return json.nullNode();
+        });
+        when(firebase.readMany(anyCollection(), any(Runnable.class))).thenAnswer(call -> {
+            Runnable load = call.getArgument(1);
+            load.run();
+            return firebase.readMany(call.getArgument(0));
         });
         when(firebase.readMany(anyCollection())).thenAnswer(call -> {
             Map<String, JsonNode> result = new LinkedHashMap<>();
@@ -91,6 +98,20 @@ class FirebaseBridgeIntegrationTest {
             User updated = bridge.authenticate("valid");
             assertEquals("Updated", updated.getName());
             assertEquals("0987654321", users.findById(updated.getUid()).orElseThrow().getPhoneNumber());
+        } finally { stats.setStatisticsEnabled(false); }
+    }
+    @Test void previewUsesOneDayQueryAfterAuthenticationAndNeverCachesPrices() throws Exception {
+        bridge.authenticate("valid");
+        String url = "/Appointment/api/availability?date=" + LocalDate.now(ApiViews.ZONE).plusDays(3);
+        var stats = entityManagerFactory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        stats.clear();
+        try {
+            JsonNode data = send(url);
+            assertTrue(data.path("slots").size() > 0);
+            assertEquals(2L, stats.getPrepareStatementCount(), "one account lookup plus one schedule query");
+            price = 210000;
+            assertEquals(price, send(url).path("quote").path("totalPrice").asInt());
         } finally { stats.setStatisticsEnabled(false); }
     }
     @Test void firebaseSlotsUseBusyPetKeyWithoutLoadingPetAndCatalog() throws Exception {
@@ -146,11 +167,20 @@ class FirebaseBridgeIntegrationTest {
         verify(firebase).remove(startsWith("petBookings/alice/-pet/spring_"));
     }
     @Test void duplicateWhileReservingIsRejectedAndFailureAllowsRetry() throws Exception {
+        checkConcurrentReservation(false);
+    }
+    @Test void sameStaffAndTimeRejectsAnotherPetBeforeSecondFirebaseWrite() throws Exception {
+        checkConcurrentReservation(true);
+    }
+    private void checkConcurrentReservation(boolean explicitStaff) throws Exception {
         var entered = new java.util.concurrent.CountDownLatch(1);
         var release = new java.util.concurrent.CountDownLatch(1);
         var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
         String path = "/Appointment/api/appointments";
-        String payload = body();
+        var request = (com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(body());
+        if (explicitStaff) request.put("groomerId", groomers.findAll().get(0).getGid());
+        String payload = request.toString();
+        String competing = explicitStaff ? request.put("firebasePetId", "other-pet").toString() : payload;
         doAnswer(call -> {
             entered.countDown();
             assertTrue(release.await(10, java.util.concurrent.TimeUnit.SECONDS));
@@ -161,23 +191,37 @@ class FirebaseBridgeIntegrationTest {
                     .contentType(MediaType.APPLICATION_JSON).content(payload)).andReturn().getResponse().getStatus());
             assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS));
             mvc.perform(post(path).header("Authorization", "Bearer valid").contentType(MediaType.APPLICATION_JSON)
-                    .content(payload)).andExpect(status().isConflict());
+                    .content(competing)).andExpect(status().isConflict());
             verify(firebase, times(1)).write(startsWith("petBookings/"), any());
             release.countDown();
             assertEquals(503, first.get(5, java.util.concurrent.TimeUnit.SECONDS));
-            send(path);
+            mvc.perform(post(path).header("Authorization", "Bearer valid")
+                    .contentType(MediaType.APPLICATION_JSON).content(payload)).andExpect(status().isOk());
             assertEquals(1, appointments.count());
         } finally {
             release.countDown();
             executor.shutdownNow();
         }
     }
+    @Test void cancelledWindowCanReuseLinkButCannotDoubleBook() throws Exception {
+        String path = "/Appointment/api/appointments";
+        JsonNode first = send(path);
+        mvc.perform(post(path + "/" + first.path("aid").asInt() + "/cancel?version=" + first.path("version").asInt())
+                .header("Authorization", "Bearer valid")).andExpect(status().isOk());
+        clearInvocations(bridge);
+        send(path);
+        verify(bridge).selection(any(), any(), any(), any(), any(ServiceType.class));
+        mvc.perform(post(path).header("Authorization", "Bearer valid")
+                .contentType(MediaType.APPLICATION_JSON).content(body())).andExpect(status().isConflict());
+        assertEquals(2, appointments.count());
+        assertEquals(1, services.count());
+    }
     @Test void conflictingFirebaseBookingDoesNotResyncCatalogUnderScheduleLock() throws Exception {
         send("/Appointment/api/appointments");
         clearInvocations(bridge);
         mvc.perform(post("/Appointment/api/appointments").header("Authorization", "Bearer valid")
                 .contentType(MediaType.APPLICATION_JSON).content(body())).andExpect(status().isConflict());
-        verify(bridge, never()).selection(any(User.class), any(BookingForm.class), any(FirebaseBridgeService.Selection.class), any(Pet.class));
+        verify(bridge, never()).selection(any(User.class), any(BookingForm.class), any(FirebaseBridgeService.Selection.class), any(Pet.class), nullable(ServiceType.class));
         assertEquals(1, appointments.count()); assertEquals(1, pets.count()); assertEquals(1, services.count());
     }
     @Test void quoteDoesNotWriteSqlCatalogAndUsesFreshFirebasePrices() throws Exception {

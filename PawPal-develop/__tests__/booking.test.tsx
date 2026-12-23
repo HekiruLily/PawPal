@@ -62,7 +62,16 @@ function Probe({
 }
 beforeEach(() => {
   jest.restoreAllMocks();
+  jest.useFakeTimers();
 });
+afterEach(() => {
+  jest.useRealTimers();
+});
+async function flushAvailability() {
+  await act(async () => {
+    jest.advanceTimersByTime(160);
+  });
+}
 
 test('rejects overlapping packages in either order but permits unrelated services', () => {
   const pack = { ...service, id: 'pkg', packageItems: { '1': true as const } };
@@ -79,6 +88,7 @@ test('editing passes the version and refreshes the selected slot on service chan
   await act(async () => {
     tree = TestRenderer.create(<Probe editing />);
   });
+  await flushAvailability();
   expect(availability).toHaveBeenCalledWith(
     '2026-12-01',
     '1',
@@ -91,6 +101,7 @@ test('editing passes the version and refreshes the selected slot on service chan
   await act(async () => {
     tree!.update(<Probe editing revision={1} />);
   });
+  await flushAvailability();
   expect(availability).toHaveBeenCalledTimes(2);
   expect(value!.slot).toBeNull();
   await act(() => tree!.unmount());
@@ -103,6 +114,7 @@ test('Firebase keys are preserved for trusted backend mapping, not coerced into 
   await act(() => {
     tree = TestRenderer.create(<Probe pet="-FirebasePushId" />);
   });
+  await flushAvailability();
   expect(value!.error).toBe('');
   expect(api).toHaveBeenCalledWith(
     '2026-12-01',
@@ -125,6 +137,7 @@ test('submission keeps the reviewed discount, duration, assigned staff and edit 
   await act(async () => {
     tree = TestRenderer.create(<Probe />);
   });
+  await flushAvailability();
   await act(() => value!.setSlot(slot));
   await act(async () => {
     expect(await value!.submit(appointment)).toEqual(appointment);
@@ -161,7 +174,9 @@ test('a stale price response cannot replace slots for a newly selected date', as
   await act(() => {
     tree = TestRenderer.create(<Probe />);
   });
+  await flushAvailability();
   await act(async () => tree!.update(<Probe date="2026-12-02" />));
+  await flushAvailability();
   await act(async () => resolveOld!({ quote, slots: [slot] }));
   expect(value!.slots[0].startTime).toBe('2026-12-02T11:00:00+07:00');
   await act(() => tree!.unmount());
@@ -183,6 +198,7 @@ test.each([
     await act(async () => {
       tree = TestRenderer.create(<Probe />);
     });
+    await flushAvailability();
     await act(() => value!.setSlot(slot));
     await act(async () => {
       expect(await value!.submit()).toBeNull();
@@ -211,4 +227,32 @@ test('CSV escapes quotes, newlines and spreadsheet formulas', () => {
   ]);
   expect(csv).toContain('"\'=SUM(1,2)"');
   expect(csv).toContain('"Bơ ""bé""\nnhỏ"');
+});
+
+test('rapid date changes fetch only the last date and unmount cancels queued work', async () => {
+  const api = jest
+    .spyOn(appointmentApi, 'availability')
+    .mockResolvedValue({ quote, slots: [slot] });
+  let tree: TestRenderer.ReactTestRenderer;
+  await act(() => {
+    tree = TestRenderer.create(<Probe />);
+  });
+  await act(() => {
+    jest.advanceTimersByTime(55);
+  });
+  await act(() => tree!.update(<Probe date="2026-12-02" />));
+  await act(() => {
+    jest.advanceTimersByTime(55);
+  });
+  await act(() => tree!.update(<Probe date="2026-12-03" />));
+  expect(api).not.toHaveBeenCalled();
+  await act(async () => {
+    jest.advanceTimersByTime(100);
+  });
+  expect(api).toHaveBeenCalledTimes(1);
+  expect(api.mock.calls[0][0]).toBe('2026-12-03');
+  await act(() => tree!.update(<Probe date="2026-12-04" />));
+  await act(() => tree!.unmount());
+  await flushAvailability();
+  expect(api).toHaveBeenCalledTimes(1);
 });

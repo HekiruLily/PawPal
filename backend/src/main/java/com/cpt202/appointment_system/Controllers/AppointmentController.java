@@ -32,7 +32,11 @@ public class AppointmentController {
     public Result<?> list(@RequestParam(required = false) String status, @RequestParam(required = false) String q,
             @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size,
             @RequestParam(defaultValue = "all") String view, HttpSession session) {
-        return Result.success(booking.list(sessions.customer(session), false, status, q, page, size, view), "OK");
+        var customer = sessions.customer(session);
+        if ("upcoming".equals(view) && Integer.valueOf(0).equals(page) && Integer.valueOf(1).equals(size)
+                && status == null && q == null)
+            return Result.success(booking.nextForCustomer(customer), "OK");
+        return Result.success(booking.list(customer, false, status, q, page, size, view), "OK");
     }
     @GetMapping("/api/appointments/{aid}")
     public Result<?> detail(@org.springframework.web.bind.annotation.PathVariable Integer aid, HttpSession session) {

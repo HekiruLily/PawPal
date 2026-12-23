@@ -1,3 +1,5 @@
+import { useStore } from '../hooks/useStore';
+import { hoursFor } from '../utils/store';
 import type { CustomerScreenProps } from '../navigation/types';
 import React, { useEffect, useState } from 'react';
 import {
@@ -62,6 +64,11 @@ export function BookingScreen({
   const [ids, setIds] = useState<string[]>([]);
   const [groomerId, setGroomerId] = useState<number | undefined>();
   const [date, setDate] = useState(storeDate());
+  const store = useStore();
+  const range =
+    store.data && validBookingDate(date)
+      ? hoursFor(store.data, date)
+      : undefined;
   const [editor, setEditor] = useState(false);
   const [selectionError, setSelectionError] = useState('');
   const edit = route.params?.edit;
@@ -100,6 +107,9 @@ export function BookingScreen({
     date,
     groomerId,
     step >= 2 &&
+      !!range &&
+      !store.loading &&
+      !store.error &&
       !services.error &&
       !missing &&
       !conflict &&
@@ -139,8 +149,8 @@ export function BookingScreen({
       : step === 1
       ? selected.length > 0 && !missing && !conflict
       : step === 2
-      ? !!booking.slot && !!booking.quote && dateValid
-      : !!booking.slot && !!profile.profile?.phoneNumber;
+      ? !!range && !!booking.slot && !!booking.quote && dateValid
+      : !!range && !!booking.slot && !!profile.profile?.phoneNumber;
   return (
     <SafeAreaView edges={['top', 'bottom']} style={ui.screen}>
       <TopBar
@@ -290,7 +300,29 @@ export function BookingScreen({
         ) : null}
         {step === 2 ? (
           <>
-            <Text style={ui.meta}>Giờ cửa hàng: 08:00–18:00 · Việt Nam</Text>
+            <ActionButton
+              variant="text"
+              size="small"
+              title={store.data?.address || 'Xem thông tin cửa hàng'}
+              onPress={() =>
+                navigation.navigate(ROUTES.STORE_DETAIL, {
+                  fromBooking: true,
+                  store: store.data,
+                })
+              }
+            />
+            <DataState
+              loading={store.loading}
+              error={store.error}
+              onRetry={store.reload}
+            />
+            {store.data && dateValid ? (
+              <Text style={ui.meta}>
+                {range
+                  ? 'Giờ cửa hàng: ' + range + ' · Việt Nam'
+                  : 'Cửa hàng nghỉ hoặc tạm ngưng nhận lịch.'}
+              </Text>
+            ) : null}
             {services.error ? (
               <DataState
                 loading={services.loading}
@@ -335,6 +367,7 @@ export function BookingScreen({
               onRetry={staff.reload}
             />
             <BookingDatePicker
+              isClosed={day => !!store.data && !hoursFor(store.data, day)}
               date={date}
               dateValid={dateValid}
               onChange={setDate}
@@ -370,6 +403,7 @@ export function BookingScreen({
           <>
             <View style={ui.card}>
               {[
+                ['Địa điểm', store.data?.address || store.data?.name],
                 ['Thú cưng', pet?.name],
                 ['Dịch vụ', selected.map(item => item.name).join(' + ')],
                 [

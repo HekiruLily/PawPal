@@ -1,6 +1,5 @@
 import React, { memo } from 'react';
 import {
-  Image,
   Pressable,
   ImageSourcePropType,
   StyleSheet,
@@ -11,6 +10,7 @@ import type { ServiceItem } from '../api/serviceApi';
 import { formatCurrency, servicePrice } from '../utils/currency';
 import { colors, spacing, ui } from '../theme';
 import { ActionButton } from './ActionButton';
+import { Thumbnail } from './Thumbnail';
 import { fonts } from '../theme/typography';
 
 const photos: Record<string, ImageSourcePropType> = {
@@ -41,10 +41,10 @@ export const ServiceCard = memo(function ServiceCardView({
   item: ServiceItem;
   manager?: boolean;
   busy?: boolean;
-  onPress: () => void;
+  onPress: (item: ServiceItem) => void;
   children?: React.ReactNode;
   detail?: boolean;
-  onDetail?: () => void;
+  onDetail?: (item: ServiceItem) => void;
 }) {
   const source = servicePhoto(item);
   const price = servicePrice(item);
@@ -52,7 +52,8 @@ export const ServiceCard = memo(function ServiceCardView({
     return (
       <View style={styles.managerCard}>
         <View style={ui.row}>
-          <Image
+          <Thumbnail
+            size={180}
             source={source}
             accessibilityLabel={item.name}
             style={styles.managerPhoto}
@@ -72,7 +73,7 @@ export const ServiceCard = memo(function ServiceCardView({
             accessibilityLabel={`Sửa thông tin ${item.name}`}
             size="small"
             variant="text"
-            onPress={onPress}
+            onPress={() => onPress(item)}
             disabled={busy}
           />
         </View>
@@ -82,7 +83,8 @@ export const ServiceCard = memo(function ServiceCardView({
   }
   return (
     <View style={[styles.card, detail && styles.detail]}>
-      <Image
+      <Thumbnail
+        size={detail ? 1080 : 320}
         source={source}
         accessibilityLabel={item.name}
         style={detail ? styles.detailImage : styles.image}
@@ -92,7 +94,7 @@ export const ServiceCard = memo(function ServiceCardView({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Chi tiết ${item.name}`}
-            onPress={onDetail}
+            onPress={() => onDetail(item)}
           >
             <Text style={ui.heading}>{item.name}</Text>
           </Pressable>
@@ -117,7 +119,7 @@ export const ServiceCard = memo(function ServiceCardView({
           <ActionButton
             title={actionTitle || 'Đặt lịch'}
             accessibilityLabel={detail ? actionTitle : `Đặt ${item.name}`}
-            onPress={onPress}
+            onPress={() => onPress(item)}
             size="small"
           />
         </View>

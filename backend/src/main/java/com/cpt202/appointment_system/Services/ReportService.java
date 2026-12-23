@@ -16,6 +16,10 @@ public class ReportService {
     public ReportService(AppointmentRepo appointments) { this.appointments = appointments; }
     @org.springframework.beans.factory.annotation.Autowired private com.cpt202.appointment_system.Repositories.UserRepo users;
     @org.springframework.beans.factory.annotation.Autowired private CatalogService catalog;
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.SUPPORTS, readOnly = true)
+    public Map<String, Object> dashboardSummary(String period) {
+        return report(period, null, null, true, true);
+    }
     public Map<String, Object> dashboard(String period, boolean summary) {
         Map<String, Object> result = report(period, null, null, summary);
         result.put("customerCount", users.countByType(0));
@@ -40,6 +44,9 @@ public class ReportService {
     }
     public Map<String, Object> report(String period, LocalDate from, LocalDate to) { return report(period, from, to, false); }
     public Map<String, Object> report(String period, LocalDate from, LocalDate to, boolean summary) {
+        return report(period, from, to, summary, false);
+    }
+    private Map<String, Object> report(String period, LocalDate from, LocalDate to, boolean summary, boolean dashboard) {
         LocalDate today = LocalDate.now(ApiViews.ZONE);
         if (from == null && to == null) {
             ApiException.require(Set.of("7", "30", "all").contains(period), "Kỳ báo cáo là 7, 30 hoặc all.");
@@ -51,19 +58,33 @@ public class ReportService {
         java.sql.Timestamp now = java.sql.Timestamp.from(Instant.now());
         Map<String, Long> counts = new LinkedHashMap<>();
         for (String status : List.of("pending", "confirmed", "completed", "cancelled", "rejected", "expired")) counts.put(status, 0L);
-        Map<LocalDate, Map<String, Object>> daily = new TreeMap<>(); long revenue = 0, total = 0;
-        for (Object[] row : appointments.reportDaily(start, end, now)) {
+        Map<LocalDate, Map<String, Object>> daily = new TreeMap<>(); long revenue = 0, total = 0, collected = 0;
+        Map<String,Object> out = new LinkedHashMap<>();
+        Map<String, Long> services = new LinkedHashMap<>();
+        for (Object[] row : dashboard ? appointments.dashboardSummary(start, end, now) : appointments.reportDaily(start, end, now)) {
+            int kind = dashboard ? ((Number)row[5]).intValue() : 0;
+            if (kind == 2) {
+                out.put("customerCount", ((Number)row[2]).longValue());
+                out.put("petCount", ((Number)row[3]).longValue());
+                out.put("pendingAppointments", ((Number)row[4]).longValue());
+                continue;
+            }
+            if (kind == 1) {
+                services.put((String)row[1], ((Number)row[2]).longValue());
+                continue;
+            }
             LocalDate date = row[0] instanceof java.sql.Date ? ((java.sql.Date)row[0]).toLocalDate() : LocalDate.parse(row[0].toString());
             String status = row[1].toString(); long count = ((Number)row[2]).longValue(), amount = ((Number)row[3]).longValue();
             counts.merge(status, count, Long::sum); total += count;
             boolean counted = !Set.of("cancelled", "rejected", "expired").contains(status);
             Map<String,Object> day = daily.computeIfAbsent(date, d -> new LinkedHashMap<>(Map.of("date", d, "appointments", 0L, "revenue", 0L)));
             if (counted) day.put("appointments", (Long)day.get("appointments") + count);
-            if ("completed".equals(status)) { revenue += amount; day.put("revenue", (Long)day.get("revenue") + amount); }
+            if ("completed".equals(status)) { collected += ((Number)row[4]).longValue(); revenue += amount; day.put("revenue", (Long)day.get("revenue") + amount); }
         }
-        Map<String, Long> services = new LinkedHashMap<>();
-        for (Object[] row : appointments.reportServiceCounts(start, end, now)) services.put((String)row[0], ((Number)row[1]).longValue());
-        Map<String,Object> out = new LinkedHashMap<>(); out.put("totalAppointments", total); out.put("revenue", revenue);
+        if (!dashboard) {
+            for (Object[] row : appointments.reportServiceCounts(start, end, now)) services.put((String)row[0], ((Number)row[1]).longValue());
+        }
+        out.put("totalAppointments", total); out.put("revenue", revenue); out.put("collected", collected);
         out.put("statusCounts", counts); out.put("serviceCounts", services); out.put("daily", daily.values());
         if (!summary) out.put("appointments", rows(period, from, to).stream().map(ApiViews::appointment).collect(Collectors.toList()));
         return out;
