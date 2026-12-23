@@ -1,5 +1,10 @@
-import { Groomer, groomerApi } from '../api/groomerApi';
+import {
+  Groomer,
+  PublicGroomerFilters,
+  groomerApi,
+} from '../api/groomerApi';
 import { useApiData } from './useApiData';
+
 export function useGroomers(manager = true, freshForMs = 0) {
   const result = useApiData(
     manager ? groomerApi.list : groomerApi.listPublic,
@@ -22,4 +27,32 @@ export function useGroomers(manager = true, freshForMs = 0) {
     setAccepting: (gid: number, accepting: boolean) =>
       mutate(() => groomerApi.setAccepting(gid, accepting)),
   };
+}
+
+export function usePublicGroomers(filters?: PublicGroomerFilters) {
+  const q = filters?.q?.trim() || '';
+  const veterinary = filters?.veterinary;
+  const scope = `public-groomers:${
+    veterinary === undefined ? 'all' : String(veterinary)
+  }:${q}`;
+  const result = useApiData(
+    () =>
+      groomerApi.listPublic(
+        q || veterinary !== undefined
+          ? { ...(q ? { q } : {}), ...(veterinary !== undefined ? { veterinary } : {}) }
+          : undefined,
+      ),
+    scope,
+  );
+  return {
+    ...result,
+    items: result.data || [],
+  };
+}
+
+export function usePublicGroomerDetail(gid: number) {
+  return useApiData(
+    () => groomerApi.getPublicById(gid),
+    `public-groomer:${gid}`,
+  );
 }

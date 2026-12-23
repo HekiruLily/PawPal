@@ -69,11 +69,28 @@ public class CatalogService {
     }
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.SUPPORTS, readOnly = true)
     public List<Map<String, Object>> publicGroomers(String query) {
-        return groomers(false, query);
+        return publicGroomers(query, null);
+    }
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.SUPPORTS, readOnly = true)
+    public List<Map<String, Object>> publicGroomers(String query, Boolean veterinary) {
+        return groomers(false, query, veterinary);
+    }
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.SUPPORTS, readOnly = true)
+    public Map<String, Object> publicGroomer(Integer gid) {
+        require(gid != null && gid > 0, "Mã nhân viên không hợp lệ.");
+        Groomer g = groomers.findById(gid)
+                .filter(item -> !Boolean.FALSE.equals(item.getAcceptingAppointments()))
+                .orElseThrow(() -> new ApiException(404, "Không tìm thấy nhân viên hoặc nhân viên đang tạm ngưng nhận lịch."));
+        return groomerView(g, false, 0L);
     }
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public List<Map<String, Object>> groomers(boolean manager, String query) {
-        String q = com.cpt202.appointment_system.Utils.TextUtil.search(query);
+        return groomers(manager, query, null);
+    }
+    public List<Map<String, Object>> groomers(boolean manager, String query, Boolean veterinary) {
+        String trimmed = query == null ? "" : query.trim();
+        require(trimmed.length() <= 100, "Từ khóa tìm kiếm tối đa 100 ký tự.");
+        String q = com.cpt202.appointment_system.Utils.TextUtil.search(trimmed);
         Map<Integer, Long> upcoming = new HashMap<>();
         List<Groomer> staff;
         if (manager) {
@@ -83,22 +100,51 @@ public class CatalogService {
                 staff.add(member);
                 upcoming.put(member.getGid(), ((Number) row[1]).longValue());
             }
-        } else staff = groomers.acceptingStaff();
+        } else {
+            staff = groomers.acceptingStaff();
+        }
         return staff.stream()
-                .filter(g -> com.cpt202.appointment_system.Utils.TextUtil.search(g.getName() + " " + g.getTitle() + " " + g.getSpecialties()).contains(q)).map(g -> {
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("gid", g.getGid()); m.put("name", g.getName()); m.put("gender", g.getGender()); m.put("rank", g.getRank());
-            m.put("imageURL", g.getImageURL()); m.put("title", g.getTitle()); m.put("experienceYears", g.getExperienceYears());
-            m.put("specialties", g.getSpecialties()); m.put("veterinary", Boolean.TRUE.equals(g.getVeterinary()) || "Bác sĩ thú y".equalsIgnoreCase(g.getTitle()));
-            String description = g.getDescription() == null ? "" : g.getDescription();
-            String address = g.getAddress();
-            if (address == null) address = Arrays.stream(description.split("\\r?\\n")).filter(l -> l.startsWith("Địa chỉ:")).map(l -> l.substring(7).trim()).findFirst().orElse("");
-            m.put("address", manager ? address : ""); m.put("phoneNumber", manager ? g.getPhoneNumber() : "");
-            m.put("description", Arrays.stream(description.split("\\r?\\n")).filter(l -> !l.startsWith("Địa chỉ:")).collect(Collectors.joining("\n")));
-            m.put("acceptingAppointments", !Boolean.FALSE.equals(g.getAcceptingAppointments()));
-            if (manager) m.put("upcomingAppointmentCount", upcoming.getOrDefault(g.getGid(), 0L));
-            return m;
-        }).collect(Collectors.toList());
+                .filter(g -> veterinary == null || g.providesVeterinaryCare() == veterinary)
+                .filter(g -> q.isEmpty() || groomerSearchText(g).contains(q))
+                .map(g -> groomerView(g, manager, upcoming.getOrDefault(g.getGid(), 0L)))
+                .collect(Collectors.toList());
+    }
+    private static boolean isAddressLine(String line) {
+        String trimmed = line.trim();
+        return trimmed.regionMatches(true, 0, "Địa chỉ:", 0, 8);
+    }
+    private static String cleanGroomerDescription(String raw) {
+        if (raw == null) return "";
+        String cleaned = Arrays.stream(raw.split("\\r?\\n"))
+                .filter(l -> !isAddressLine(l))
+                .collect(Collectors.joining("\n"))
+                .trim();
+        return "No Description".equalsIgnoreCase(cleaned) ? "" : cleaned;
+    }
+    private static String groomerSearchText(Groomer g) {
+        return com.cpt202.appointment_system.Utils.TextUtil.search(
+                Objects.toString(g.getName(), "") + " "
+                        + Objects.toString(g.getTitle(), "") + " "
+                        + Objects.toString(g.getSpecialties(), "") + " "
+                        + cleanGroomerDescription(g.getDescription()));
+    }
+    private static Map<String, Object> groomerView(Groomer g, boolean manager, long upcomingCount) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("gid", g.getGid()); m.put("name", g.getName()); m.put("gender", g.getGender()); m.put("rank", g.getRank());
+        m.put("imageURL", g.getImageURL()); m.put("title", g.getTitle()); m.put("experienceYears", g.getExperienceYears());
+        m.put("specialties", g.getSpecialties()); m.put("veterinary", g.providesVeterinaryCare());
+        String description = g.getDescription() == null ? "" : g.getDescription();
+        String address = g.getAddress();
+        if (address == null) address = Arrays.stream(description.split("\\r?\\n"))
+                .filter(CatalogService::isAddressLine)
+                .map(l -> l.trim().substring(8).trim()).findFirst().orElse("");
+        m.put("address", manager ? address : ""); m.put("phoneNumber", manager ? g.getPhoneNumber() : "");
+        m.put("description", manager
+                ? Arrays.stream(description.split("\\r?\\n")).filter(l -> !isAddressLine(l)).collect(Collectors.joining("\n"))
+                : cleanGroomerDescription(description));
+        m.put("acceptingAppointments", !Boolean.FALSE.equals(g.getAcceptingAppointments()));
+        if (manager) m.put("upcomingAppointmentCount", upcomingCount);
+        return m;
     }
     @Transactional
     public Groomer saveGroomer(Integer id, Groomer input) {

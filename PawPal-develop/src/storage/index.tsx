@@ -1,6 +1,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { STORAGE_KEYS } from './keys';
 
+export async function readIntroSeen() {
+  return (await AsyncStorage.getItem(STORAGE_KEYS.INTRO_SEEN)) === '1';
+}
+
+export function markIntroSeen() {
+  return AsyncStorage.setItem(STORAGE_KEYS.INTRO_SEEN, '1');
+}
+
 export async function readUser() {
   const value = await AsyncStorage.getItem(STORAGE_KEYS.USER);
   return value ? JSON.parse(value) : null;

@@ -16,4 +16,4 @@ mvn "-Dspring-boot.run.profiles=online" spring-boot:run
 
 Cấu trúc: `src/main/java/com/cpt202/appointment_system/{Common,Config,Controllers,intercepter,Models,Repositories,Services,Utils}`; tài nguyên tại `resources/`; kiểm thử tại `src/test/`.
 
-Nguồn gốc và tài liệu bài tập ban đầu giữ tại `Reference_Source.md`, `Ass1/`, `Final product/` và LICENSE. Frontend ở thư mục `../PawPal-develop`. Luồng mobile dùng Firebase ID token để gọi API; backend liên kết Firebase UID với tài khoản SQL, tự đọc thú cưng/dịch vụ từ Firebase và lưu lịch cùng snapshot vào MySQL. Xem mục kết nối Firebase trong `docs/SETUP.md`; đăng nhập cookie cũ vẫn dành riêng cho dữ liệu SQL cũ.
+ Frontend ở thư mục `../PawPal-develop`. Luồng mobile dùng Firebase ID token để gọi API; backend liên kết Firebase UID với tài khoản SQL, tự đọc thú cưng/dịch vụ từ Firebase và lưu lịch cùng snapshot vào MySQL. Xem mục kết nối Firebase trong `docs/SETUP.md`; đăng nhập cookie cũ vẫn dành riêng cho dữ liệu SQL cũ.

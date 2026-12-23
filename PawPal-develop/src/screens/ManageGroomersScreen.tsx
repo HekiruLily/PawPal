@@ -19,6 +19,11 @@ import type { ManagerScreenProps } from '../navigation/types';
 import { colors, ui } from '../theme';
 import { fonts } from '../theme/typography';
 import { errorMessage, isNetworkFailure } from '../utils/errors';
+import {
+  groomerInitials,
+  groomerSpecialties,
+  groomerTitle,
+} from '../utils/groomers';
 import { searchText } from '../utils/validators';
 
 export function ManageGroomersScreen({
@@ -281,27 +286,19 @@ const StaffInfo = React.memo(function StaffInfoView({
         <GroomerAvatar
           groomer={item}
           size={44}
-          initials={item.name
-            .split(' ')
-            .map(part => part[0])
-            .slice(-2)
-            .join('')}
+          initials={groomerInitials(item.name)}
         />
         <View style={ui.grow}>
           <Text style={ui.heading}>{item.name}</Text>
           <Text style={ui.meta}>
-            {item.title || 'Chăm sóc thú cưng'} · {item.experienceYears || 0}{' '}
-            năm kinh nghiệm
+            {groomerTitle(item)} · {item.experienceYears || 0} năm kinh nghiệm
           </Text>
           <View style={styles.tags}>
-            {(item.specialties || '')
-              .split(/[,;]+/)
-              .filter(Boolean)
-              .map(tag => (
-                <Text key={tag} style={styles.tag}>
-                  {tag.trim()}
-                </Text>
-              ))}
+            {groomerSpecialties(item.specialties).map((tag, index) => (
+              <Text key={`${tag}-${index}`} style={styles.tag}>
+                {tag}
+              </Text>
+            ))}
           </View>
         </View>
       </View>

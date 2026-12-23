@@ -14,6 +14,7 @@ import { useSaveChanges } from '../hooks/useStore';
 import { useInvoice } from '../hooks/useAppointments';
 import type { RootScreenProps } from '../navigation/types';
 import { appointmentServices, dateLabel } from '../utils/appointments';
+import { isNetworkFailure } from '../utils/errors';
 import { ui, colors } from '../theme';
 
 export function ServiceReviewScreen({
@@ -21,18 +22,33 @@ export function ServiceReviewScreen({
   navigation,
 }: RootScreenProps<'ServiceReview'>) {
   const a = route.params.appointment;
-  const state = useInvoice(a);
+  const state = useInvoice(a, true);
   const review = state.review,
     upload = useImageUpload(),
     mutation = useSaveChanges();
   const [stars, setStars] = useState(5),
     [content, setContent] = useState(''),
     [imageUrl, setImage] = useState('');
+  const pageState = { ...state, loading: state.loading && !state.data };
+  async function sendReview() {
+    try {
+      await appointmentApi.postReview(a.aid, { stars, content, imageUrl });
+    } catch (error) {
+      if (
+        (error as { status?: number }).status === 409 ||
+        isNetworkFailure(error)
+      ) {
+        const invoice = await appointmentApi.invoice(a.aid).catch(() => null);
+        if (invoice?.review) return;
+      }
+      throw error;
+    }
+  }
   if (!review && !state.canReview)
     return (
       <StorePage
         title="Đánh giá dịch vụ"
-        state={state}
+        state={pageState}
         back={navigation.goBack}
       >
         <Text style={ui.body}>Lịch này chưa đủ điều kiện đánh giá.</Text>
@@ -40,7 +56,12 @@ export function ServiceReviewScreen({
     );
   const photo = review ? review.imageUrl : imageUrl;
   return (
-    <StorePage title="Đánh giá dịch vụ" state={state} back={navigation.goBack}>
+    <StorePage
+      title="Đánh giá dịch vụ"
+      scrollToEndOnKeyboard={!review}
+      state={pageState}
+      back={navigation.goBack}
+    >
       <Image
         style={storeStyles.photo}
         source={
@@ -62,7 +83,10 @@ export function ServiceReviewScreen({
         {[1, 2, 3, 4, 5].map(n => (
           <Pressable
             accessibilityRole="radio"
-            accessibilityState={{ checked: (review?.stars || stars) === n }}
+            accessibilityState={{
+              checked: (review?.stars || stars) === n,
+              disabled: !!review || mutation.busy,
+            }}
             accessibilityLabel={n + ' sao'}
             key={n}
             style={styles.star}
@@ -78,7 +102,9 @@ export function ServiceReviewScreen({
         ))}
       </View>
       {review ? (
-        <Text style={ui.body}>{review.content}</Text>
+        review.content ? (
+          <Text style={ui.body}>{review.content}</Text>
+        ) : null
       ) : (
         <FormField
           style={styles.comment}
@@ -87,6 +113,7 @@ export function ServiceReviewScreen({
           value={content}
           onChangeText={setContent}
           maxLength={500}
+          editable={!mutation.busy}
           placeholder="Chia sẻ trải nghiệm của bạn…"
         />
       )}
@@ -95,30 +122,36 @@ export function ServiceReviewScreen({
       ) : null}
       {review ? (
         <View style={ui.card}>
-          <Text style={ui.heading}>Phản hồi từ cửa hàng</Text>
+          <View style={ui.between}>
+            <Text style={[ui.heading, ui.grow]}>Phản hồi từ cửa hàng</Text>
+            <ActionButton
+              title="Làm mới"
+              accessibilityLabel="Làm mới phản hồi"
+              size="small"
+              variant="text"
+              loading={state.loading}
+              onPress={state.reload}
+            />
+          </View>
           <Text style={ui.body}>{review.reply || 'Chưa có phản hồi.'}</Text>
         </View>
       ) : (
         <>
-          <ImagePickerButton upload={upload} onPick={setImage} />
+          <ImagePickerButton
+            upload={upload}
+            onPick={setImage}
+            disabled={mutation.busy}
+          />
           {mutation.error ? (
-            <Text style={ui.error}>{mutation.error}</Text>
+            <Text accessibilityRole="alert" style={ui.error}>
+              {mutation.error}
+            </Text>
           ) : null}
           <ActionButton
             title="Gửi đánh giá"
             loading={mutation.busy}
-            disabled={upload.uploading}
-            onPress={() =>
-              mutation.save(
-                () =>
-                  appointmentApi.postReview(a.aid, {
-                    stars,
-                    content,
-                    imageUrl,
-                  }),
-                state.reload,
-              )
-            }
+            disabled={upload.uploading || state.loading}
+            onPress={() => mutation.save(sendReview, state.reload)}
           />
         </>
       )}

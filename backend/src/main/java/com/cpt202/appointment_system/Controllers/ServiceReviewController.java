@@ -24,8 +24,10 @@ public class ServiceReviewController {
         return Result.success(reviews.create(sessions.customer(session),aid,input),"OK");
     }
     @ManagerOnly @GetMapping("/maintain/api/feedback")
-    public Result<?> pending(@RequestParam(name="page", defaultValue="0") int page) {
-        return Result.success(reviews.pending(page),"OK");
+    public Result<?> pending(@RequestParam(name="page", defaultValue="0") int page,
+                             @RequestParam(name="paged", defaultValue="false") boolean paged) {
+        var pending = reviews.pending(page);
+        return Result.success(paged ? pending : pending.items(), "OK");
     }
     @ManagerOnly @PutMapping("/maintain/api/feedback/{aid}/reply")
     public Result<?> reply(@PathVariable("aid") Integer aid,@RequestBody ServiceReviewService.Response input,HttpSession session) {

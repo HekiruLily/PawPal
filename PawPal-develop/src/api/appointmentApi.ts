@@ -76,7 +76,8 @@ export type Review = {
   stars: number;
   content: string;
   imageUrl: string;
-  reply?: string;
+  reply?: string | null;
+  repliedAt?: string | null;
 };
 export type InvoiceData = {
   paid: boolean;
@@ -109,7 +110,10 @@ export const appointmentApi = {
     aid: number,
     input: Pick<Review, 'stars' | 'content' | 'imageUrl'>,
   ) =>
-    backendRequest(`/api/appointments/${aid}/review`, jsonBody('POST', input)),
+    backendRequest(
+      `/api/appointments/${aid}/review`,
+      jsonBody('POST', input),
+    ) as Promise<Review>,
   list: <T extends AppointmentFilters & { page?: number } = {}>(
     manager = false,
     filters?: T,

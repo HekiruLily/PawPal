@@ -133,6 +133,10 @@ class BookingIntegrationTest {
         groomers.saveAndFlush(groomer);
         assertEquals(409,assertThrows(ApiException.class,()->booking.transition(manager,a.getAid(),"confirmed",null,a.getVersion())).getStatus());
         groomer.setVeterinary(false);
+        groomer.setTitle(" Bác sĩ thú y ");
+        groomers.saveAndFlush(groomer);
+        assertEquals(409,assertThrows(ApiException.class,()->booking.transition(manager,a.getAid(),"confirmed",null,a.getVersion())).getStatus());
+        groomer.setTitle(null);
         groomers.saveAndFlush(groomer);
         Appointment collision=row("confirmed",start);
         collision.setPet(otherPet); collision.setUser(other);
@@ -405,12 +409,64 @@ class BookingIntegrationTest {
         mvc.perform(get(path+"/invoice").session(session(customer))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.canReview").value(false)).andExpect(jsonPath("$.data.review.stars").value(5));
         mvc.perform(get(path+"/review").session(session(other))).andExpect(status().isNotFound());
+        mvc.perform(get("/maintain/api/feedback").session(session(customer)))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/maintain/api/feedback").session(session(manager)))
+                .andExpect(jsonPath("$.data[0].id").value(a.getAid()));
         String reply="/maintain/api/feedback/"+a.getAid()+"/reply";
         String text=json.writeValueAsString(Map.of("reply","Cảm ơn"));
         mvc.perform(put(reply).session(session(customer)).contentType(MediaType.APPLICATION_JSON).content(text)).andExpect(status().isForbidden());
-        mvc.perform(put(reply).session(session(manager)).contentType(MediaType.APPLICATION_JSON).content(text)).andExpect(status().isOk());
-        mvc.perform(put(reply).session(session(manager)).contentType(MediaType.APPLICATION_JSON).content(text)).andExpect(status().isConflict());
+        for (String invalid : List.of("   ", "a".repeat(501))) {
+            mvc.perform(put(reply).session(session(manager)).contentType(MediaType.APPLICATION_JSON)
+                    .content(json.writeValueAsString(Map.of("reply", invalid)))).andExpect(status().isBadRequest());
+        }
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        Callable<Integer> send = () -> {
+            start.await();
+            return mvc.perform(put(reply).session(session(manager)).contentType(MediaType.APPLICATION_JSON).content(text))
+                    .andReturn().getResponse().getStatus();
+        };
+        try {
+            Future<Integer> first = pool.submit(send), second = pool.submit(send);
+            start.countDown();
+            assertEquals(Set.of(200, 409), new HashSet<>(List.of(first.get(5, TimeUnit.SECONDS), second.get(5, TimeUnit.SECONDS))));
+        } finally {
+            pool.shutdownNow();
+        }
+        mvc.perform(get("/maintain/api/feedback").session(session(manager)))
+                .andExpect(jsonPath("$.data").isEmpty());
         mvc.perform(get(path+"/review").session(session(customer))).andExpect(jsonPath("$.data.reply").value("Cảm ơn"));
+        mvc.perform(get(path+"/invoice").session(session(customer)))
+                .andExpect(jsonPath("$.data.review.reply").value("Cảm ơn"));
+    }
+
+    @Test void feedbackPaginationKeepsTiesAndReportsTheLastPage() throws Exception {
+        Instant sameTime = Instant.now();
+        List<ServiceReview> pending = new ArrayList<>();
+        for (int i = 0; i < 26; i++) {
+            ServiceReview review = new ServiceReview();
+            review.setId(row("completed", sameTime.minusSeconds(7200L + i * 3600L)).getAid());
+            review.setCreatedAt(sameTime);
+            review.setStars(5);
+            pending.add(review);
+        }
+        reviewRepo.saveAllAndFlush(pending.subList(1, pending.size()));
+        String url = "/maintain/api/feedback?paged=true";
+        mvc.perform(get(url).session(session(manager)))
+                .andExpect(jsonPath("$.data.items.length()").value(25))
+                .andExpect(jsonPath("$.data.hasNext").value(false));
+        reviewRepo.saveAndFlush(pending.get(0));
+        mvc.perform(get(url).session(session(manager)))
+                .andExpect(jsonPath("$.data.items[0].id").value(pending.get(25).getId()))
+                .andExpect(jsonPath("$.data.items[24].id").value(pending.get(1).getId()))
+                .andExpect(jsonPath("$.data.hasNext").value(true));
+        mvc.perform(get(url + "&page=1").session(session(manager)))
+                .andExpect(jsonPath("$.data.page").value(1))
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.items[0].id").value(pending.get(0).getId()))
+                .andExpect(jsonPath("$.data.hasNext").value(false));
+        mvc.perform(get(url + "&page=-1").session(session(manager))).andExpect(status().isBadRequest());
     }
 
     @BeforeEach void setup() {
@@ -1435,6 +1491,147 @@ class BookingIntegrationTest {
         expiry.expire(); expiry.expire();
         assertEquals("expired",appointments.findByAid(row.getAid()).getStatus());
         assertEquals(2,notifications.count());
+    }
+
+    @Test void publicGroomersSearchFilterAndPrivacy() throws Exception {
+        groomer.setName("Nguyễn Minh Anh");
+        groomer.setTitle("Chuyên viên tạo kiểu");
+        groomer.setSpecialties("Cắt tỉa, Tắm spa");
+        groomer.setDescription("Địa chỉ: 99 Lê Lợi\nYêu thích chăm sóc Poodle và mèo nhút nhát");
+        groomer.setAddress(null);
+        groomer.setPhoneNumber("0909888777");
+        groomer.setRank(5);
+        groomer.setExperienceYears(6);
+        groomer.setVeterinary(false);
+        groomer.setAcceptingAppointments(true);
+        groomers.save(groomer);
+
+        Groomer vet = new Groomer();
+        vet.setName("BS. Trần Đức");
+        vet.setGender("Nam");
+        vet.setRank(4);
+        vet.setTitle(" Bác sĩ thú y ");
+        vet.setExperienceYears(8);
+        vet.setSpecialties("Khám tổng quát, Tiêm phòng");
+        vet.setDescription("No Description");
+        vet.setAddress("88 Hai Bà Trưng");
+        vet.setPhoneNumber("0901112222");
+        vet.setVeterinary(false);
+        vet.setAcceptingAppointments(true);
+        vet = groomers.save(vet);
+
+        Groomer sparse = new Groomer();
+        sparse.setName("Lê Hạnh");
+        sparse.setGender("Nữ");
+        sparse.setRank(0);
+        sparse.setTitle(null);
+        sparse.setSpecialties(null);
+        sparse.setDescription(null);
+        sparse.setAcceptingAppointments(true);
+        sparse = groomers.save(sparse);
+
+        Groomer paused = new Groomer();
+        paused.setName("Nguyễn Tạm Ngưng");
+        paused.setGender("Nam");
+        paused.setRank(3);
+        paused.setTitle("Chuyên viên");
+        paused.setSpecialties("Cắt tỉa");
+        paused.setDescription("Đang nghỉ phép");
+        paused.setAcceptingAppointments(false);
+        groomers.save(paused);
+
+        mvc.perform(get("/appointment-system/api/groomers"))
+                .andExpect(status().isUnauthorized());
+
+        mvc.perform(get("/appointment-system/api/groomers").session(session(customer)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(3))
+                .andExpect(jsonPath("$.data[0].gid").value(groomer.getGid()))
+                .andExpect(jsonPath("$.data[0].phoneNumber").value(""))
+                .andExpect(jsonPath("$.data[0].address").value(""))
+                .andExpect(jsonPath("$.data[0].description").value("Yêu thích chăm sóc Poodle và mèo nhút nhát"))
+                .andExpect(jsonPath("$.data[0].upcomingAppointmentCount").doesNotExist())
+                .andExpect(jsonPath("$.data[1].gid").value(vet.getGid()))
+                .andExpect(jsonPath("$.data[1].description").value(""))
+                .andExpect(jsonPath("$.data[1].veterinary").value(true))
+                .andExpect(jsonPath("$.data[2].gid").value(sparse.getGid()));
+
+        for (String term : List.of("nguyen", "Nguyễn", "cat tia", "poodle")) {
+            mvc.perform(get("/appointment-system/api/groomers").param("q", term).session(session(customer)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(1))
+                    .andExpect(jsonPath("$.data[0].gid").value(groomer.getGid()));
+        }
+
+        mvc.perform(get("/appointment-system/api/groomers").param("q", "thu y").session(session(customer)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].gid").value(vet.getGid()));
+
+        for (String privateOrNoise : List.of("Le Loi", "Hai Ba Trung", "0909888777", "null", "No Description")) {
+            mvc.perform(get("/appointment-system/api/groomers").param("q", privateOrNoise).session(session(customer)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(0));
+        }
+
+        mvc.perform(get("/appointment-system/api/groomers").param("veterinary", "true").session(session(customer)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].gid").value(vet.getGid()));
+
+        mvc.perform(get("/appointment-system/api/groomers").param("veterinary", "false").session(session(customer)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].gid").value(groomer.getGid()))
+                .andExpect(jsonPath("$.data[1].gid").value(sparse.getGid()));
+
+        mvc.perform(get("/appointment-system/api/groomers/" + vet.getGid()).session(session(customer)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.veterinary").value(true));
+
+        mvc.perform(get("/appointment-system/api/groomers").param("q", "nguyen").param("veterinary", "true").session(session(customer)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(0));
+
+        mvc.perform(get("/appointment-system/api/groomers").param("q", "a".repeat(101)).session(session(customer)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/appointment-system/api/groomers").param("veterinary", "maybe").session(session(customer)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test void publicGroomerDetailHandlesActivePausedMissingAndInvalidIds() throws Exception {
+        groomer.setDescription("Địa chỉ: 10 Trần Hưng Đạo\nChuyên chăm sóc chó lông dài");
+        groomer.setPhoneNumber("0905556666");
+        groomer.setAcceptingAppointments(true);
+        groomers.save(groomer);
+
+        Groomer paused = new Groomer();
+        paused.setName("Nhân viên tạm ngưng");
+        paused.setGender("Nữ");
+        paused.setRank(2);
+        paused.setAcceptingAppointments(false);
+        paused = groomers.save(paused);
+
+        mvc.perform(get("/appointment-system/api/groomers/" + groomer.getGid()))
+                .andExpect(status().isUnauthorized());
+
+        mvc.perform(get("/appointment-system/api/groomers/" + groomer.getGid()).session(session(customer)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.gid").value(groomer.getGid()))
+                .andExpect(jsonPath("$.data.name").value(groomer.getName()))
+                .andExpect(jsonPath("$.data.phoneNumber").value(""))
+                .andExpect(jsonPath("$.data.address").value(""))
+                .andExpect(jsonPath("$.data.description").value("Chuyên chăm sóc chó lông dài"))
+                .andExpect(jsonPath("$.data.upcomingAppointmentCount").doesNotExist());
+
+        mvc.perform(get("/appointment-system/api/groomers/" + paused.getGid()).session(session(customer)))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/appointment-system/api/groomers/999999").session(session(customer)))
+                .andExpect(status().isNotFound());
+        for (String invalid : List.of("0", "-5", "abc")) {
+            mvc.perform(get("/appointment-system/api/groomers/" + invalid).session(session(customer)))
+                    .andExpect(status().isBadRequest());
+        }
     }
 
 }

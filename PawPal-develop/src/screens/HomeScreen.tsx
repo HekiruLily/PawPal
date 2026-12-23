@@ -18,7 +18,8 @@ import { useAuth } from '../context/AuthContext';
 import { useServices } from '../hooks/useServices';
 import { useProfile } from '../hooks/useProfile';
 import { useCustomerHome } from '../hooks/useAppointments';
-import { GroomerAvatar } from '../components/GroomerAvatar';
+import { GroomerCard } from '../components/GroomerCard';
+import { HomeHeroCarousel } from '../components/HomeHeroCarousel';
 import {
   storeDate,
   effectiveStatus,
@@ -44,9 +45,9 @@ export function HomeScreen({ navigation }: CustomerScreenProps<'Home'>) {
   const { user } = useAuth();
   const profile = useProfile();
   const home = useCustomerHome();
-  const name = (profile.profile?.name || user?.name || 'bạn')
+  const name = (profile.profile?.name || user?.name || '')
     .trim()
-    .split(' ')
+    .split(/\s+/)
     .pop();
   return (
     <SafeAreaView edges={['top']} style={ui.screen}>
@@ -81,35 +82,14 @@ export function HomeScreen({ navigation }: CustomerScreenProps<'Home'>) {
         }
       />
       <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.hero}>
-          <View style={styles.copy}>
-            <Text style={styles.greeting}>Chào {name}!</Text>
-            <Text
-              style={[
-                styles.headline,
-                {
-                  fontSize: Math.max(25, Math.min(36, width * 0.08)),
-                  lineHeight: Math.ceil(
-                    Math.max(25, Math.min(36, width * 0.08)) * 1.06,
-                  ),
-                },
-              ]}
-            >
-              Chăm sóc{'\n'}bé cưng
-            </Text>
-            <ActionButton
-              title="Đặt lịch"
-              icon="calendar"
-              size="small"
-              onPress={() => navigation.navigate(ROUTES.BOOKING)}
-            />
-          </View>
-          <Image
-            style={styles.heroPhoto}
-            source={require('../../assets/images/boarding.jpg')}
-            accessibilityLabel="Bé cưng thư giãn trên chăn"
-          />
-        </View>
+        <HomeHeroCarousel
+          name={name || 'bạn'}
+          actions={{
+            booking: () => navigation.navigate(ROUTES.BOOKING),
+            services: () => navigation.navigate(ROUTES.SERVICES),
+            pets: () => navigation.navigate(ROUTES.PETS),
+          }}
+        />
         <HomeContent
           navigation={navigation}
           compact={width <= 360}
@@ -256,7 +236,9 @@ const HomeContent = React.memo(function HomeContentView({
   const now = useStoreClock();
   const [detail, setDetail] = React.useState<number | null>(null);
   const store = home.data?.store ?? null;
-  const team = home.data?.team ?? [];
+  const team = (home.data?.team ?? []).filter(
+    item => item.acceptingAppointments !== false,
+  );
   const next = (home.data?.appointments ?? [])
     .filter(
       item =>
@@ -349,66 +331,33 @@ const HomeContent = React.memo(function HomeContentView({
       <FeaturedServices navigation={navigation} day={storeDate(now)} />
       <View style={ui.between}>
         <Text style={ui.heading}>Đội ngũ chăm sóc</Text>
+        <ActionButton
+          size="small"
+          variant="text"
+          title="Tất cả ›"
+          accessibilityLabel="Xem tất cả đội ngũ chăm sóc"
+          onPress={() => navigation.navigate(ROUTES.GROOMER_LIST)}
+        />
       </View>
-      {team
-        .filter(item => item.acceptingAppointments !== false)
-        .map(item => (
-          <View
-            key={item.gid}
-            style={[
-              ui.card,
-              ui.row,
-              styles.person,
-              compact && styles.smallPerson,
-            ]}
-          >
-            <GroomerAvatar
-              groomer={item}
-              size={compact ? 32 : 38}
-              initials={item.name
-                .trim()
-                .split(/\s+/)
-                .slice(-2)
-                .map(part => part[0])
-                .join('')
-                .toUpperCase()}
-            />
-            <View style={ui.grow}>
-              <Text style={styles.smallTitle}>{item.name}</Text>
-              <Text style={ui.meta}>
-                {item.title || 'Chăm sóc thú cưng'} ·{' '}
-                {item.experienceYears || 0} năm
-              </Text>
-              {!!item.specialties && (
-                <View style={styles.tags}>
-                  {item.specialties
-                    .split(/[,;]+/)
-                    .map(t => t.trim())
-                    .filter(Boolean)
-                    .map((tag, i) => (
-                      <Text key={tag + i} style={styles.tag}>
-                        {tag}
-                      </Text>
-                    ))}
-                </View>
-              )}
-            </View>
-            <ActionButton
-              title="Chọn"
-              accessibilityLabel={`Đặt lịch với ${item.name}`}
-              variant="soft"
-              style={styles.choose}
-              textStyle={styles.chooseText}
-              size="small"
-              onPress={() =>
-                navigation.navigate(ROUTES.BOOKING, {
-                  serviceId: undefined,
-                  groomerId: item.gid,
-                })
-              }
-            />
-          </View>
-        ))}
+      {team.slice(0, 4).map(item => (
+        <GroomerCard
+          key={item.gid}
+          item={item}
+          compact
+          narrow={compact}
+          onPress={person =>
+            navigation.navigate(ROUTES.GROOMER_DETAIL, {
+              groomerId: person.gid,
+            })
+          }
+          onBook={person =>
+            navigation.navigate(ROUTES.BOOKING, {
+              serviceId: undefined,
+              groomerId: person.gid,
+            })
+          }
+        />
+      ))}
       {!home.loading && !home.error && !team.length ? (
         <EmptyState message="Chưa có nhân viên nhận lịch." />
       ) : null}
@@ -422,42 +371,6 @@ const HomeContent = React.memo(function HomeContentView({
 
 const styles = StyleSheet.create({
   content: { ...ui.content, paddingHorizontal: 17, paddingTop: 15, gap: 9 },
-  hero: {
-    minHeight: 190,
-    backgroundColor: colors.hero,
-    experimental_backgroundImage: colors.heroGradient,
-    borderRadius: 23,
-    flexDirection: 'row',
-    overflow: 'hidden',
-  },
-  copy: {
-    flex: 1.04,
-    paddingLeft: 16,
-    paddingVertical: 15,
-    justifyContent: 'center',
-    alignItems: 'flex-start',
-    gap: 10,
-  },
-  greeting: { fontSize: 12, color: colors.heroInk, fontFamily: fonts.semibold },
-  headline: {
-    fontFamily: 'NotoSerifDisplay-Regular',
-    fontSize: 34,
-    lineHeight: 38,
-    letterSpacing: -1.8,
-    color: colors.heroInk,
-    marginBottom: 4,
-  },
-  heroPhoto: {
-    flex: 0.96,
-    margin: 10,
-    marginLeft: 0,
-    borderTopLeftRadius: 95,
-    borderTopRightRadius: 95,
-    borderBottomLeftRadius: 15,
-    borderBottomRightRadius: 15,
-    height: 170,
-    alignSelf: 'center',
-  },
   shortcuts: {
     ...ui.row,
     marginTop: 2,
@@ -523,8 +436,6 @@ const styles = StyleSheet.create({
   serviceCopy: { padding: 10, gap: 5 },
   serviceName: { ...ui.heading, fontSize: 13, lineHeight: 18 },
   serviceMeta: { ...ui.meta, fontSize: 11, lineHeight: 16 },
-  person: { borderRadius: 14, padding: 9, gap: 9 },
-  smallPerson: { padding: 8, gap: 6 },
   profile: {
     width: 44,
     height: 44,
@@ -544,18 +455,4 @@ const styles = StyleSheet.create({
     minHeight: 82,
   },
   smallTitle: { ...ui.heading, fontSize: 14 },
-  tags: { ...ui.wrap, gap: 4, marginTop: 4 },
-  tag: {
-    ...ui.meta,
-    fontSize: 10,
-    lineHeight: 14,
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-    borderRadius: 8,
-    borderColor: colors.line,
-    borderWidth: 1,
-    backgroundColor: colors.surface,
-  },
-  choose: { paddingHorizontal: 9 },
-  chooseText: { fontSize: 12 },
 });

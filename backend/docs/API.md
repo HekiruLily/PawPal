@@ -42,7 +42,8 @@ Mật khẩu mới tối thiểu 8 ký tự và tối đa 72 byte UTF-8; lưu BC
 | GET / POST | `/customer/api/pets` | POST: `name, type, size, age, breed?, gender?, notes?, imageURL?` |
 | PUT / DELETE | `/customer/api/pets/{pid}` | PUT cùng body POST; DELETE xóa mềm, chặn khi còn lịch đang mở |
 | GET | `/appointment-system/api/services?q=` | Dịch vụ đang mở, giá/thời lượng, ưu đãi, thành phần gói |
-| GET | `/appointment-system/api/groomers?q=` | Nhân viên đang nhận lịch, chuyên môn; không lộ địa chỉ/số điện thoại cá nhân |
+| GET | `/appointment-system/api/groomers?q=&veterinary=` | Nhân viên đang nhận lịch (xếp theo `gid`); tìm tiếng Việt có/không dấu theo tên, chức danh, chuyên môn và mô tả công khai (`q` tối đa 100 ký tự), lọc tùy chọn `veterinary=true\|false`; không lộ địa chỉ/số điện thoại cá nhân |
+| GET | `/appointment-system/api/groomers/{gid}` | Hồ sơ giới thiệu công khai của một nhân viên đang nhận lịch (`gid > 0`); trả `400` khi mã sai, `401` khi chưa đăng nhập, `404` khi không tồn tại hoặc đang tạm ngưng nhận lịch |
 | POST | `/customer/api/uploads` | Multipart `file` (khách hoặc quản lý); ảnh PNG/JPEG ≤5 MB và ≤20 triệu pixel; trả `imageURL` |
 | GET | `/customer/api/notifications` | Danh sách mới nhất trước, `readAt` null là chưa đọc |
 | POST | `/customer/api/notifications/{id}/read` | Chỉ đánh dấu thông báo thuộc mình |
@@ -168,11 +169,23 @@ Danh sách gồm hồ sơ Firebase tại `pets/{uid}/{petId}` và hồ sơ MySQL
 
 Các tuyến này yêu cầu quyền quản lý. `version` là chuỗi do máy chủ cấp và cần gửi nguyên giá trị khi lưu. `400` báo đầu vào không hợp lệ. `401` yêu cầu đăng nhập và `403` báo thiếu quyền. `404` báo hồ sơ không còn khả dụng. `409` báo hồ sơ đã thay đổi trong lúc chỉnh sửa. Tải lại chi tiết và đối chiếu trước khi lưu lại. Nếu kết nối Firebase gián đoạn (`503`), kiểm tra phiên bản trên máy chủ trước khi gửi lại yêu cầu lưu.
 
+## Đánh giá dịch vụ và phản hồi khách hàng
+
+| Method | Route | Dữ liệu |
+| --- | --- | --- |
+| GET | `/api/appointments/{aid}/invoice` | Trả `paid`, `canReview` và hóa đơn nếu có. Khi đã đánh giá, `review` chứa số sao, nội dung, ảnh và `reply` nếu cửa hàng đã trả lời. |
+| GET | `/api/appointments/{aid}/review` | Trả đánh giá của lịch hoặc `data: null`. Chủ lịch và quản lý có quyền xem. |
+| POST | `/api/appointments/{aid}/review` | Chủ lịch gửi `{ stars, content?, imageUrl? }`. `stars` là số nguyên từ 1 đến 5. Nhận xét tối đa 500 ký tự và ảnh tùy chọn phải dùng URL tải ảnh của PawPal. Lịch phải hoàn thành và có hóa đơn `cash` hoặc `transfer`. |
+| GET | `/maintain/api/feedback?page=0&paged=true` | Quản lý nhận `{ items, page, hasNext }`, gồm các đánh giá đang chờ theo `createdAt DESC, id DESC`. Mỗi trang tối đa 25 mục, đánh số từ 0. Bỏ `paged` hoặc gửi `paged=false` để nhận mảng như các bản app trước. |
+| PUT | `/maintain/api/feedback/{aid}/reply` | Quản lý gửi `{ reply }` với nội dung từ 1 đến 500 ký tự sau khi bỏ khoảng trắng ở hai đầu. Trả đánh giá kèm câu trả lời và thời điểm trả lời. |
+
+`Review.id` là mã lịch `aid`. Mỗi lịch được đánh giá một lần và mỗi đánh giá nhận một câu trả lời. `400` báo dữ liệu hoặc điều kiện đánh giá chưa hợp lệ. `401` báo cần đăng nhập, `403` báo sai vai trò, `404` báo lịch hoặc đánh giá không khả dụng với tài khoản hiện tại. `409` báo đánh giá hoặc câu trả lời đã tồn tại. Đọc lại dữ liệu trước khi thử gửi lại.
+
 ## Frontend cần nối tiếp
 
 Giữ đúng `src/api/`, `hooks/`, `context/`, `screens/`, `components/`, `theme/`, `storage/` theo TXT. Nối các route mới trong `authApi`, `appointmentApi`, `petApi`, `serviceApi`, `groomerApi`, `managerApi`; bỏ phân tích HTML trong API mobile. Hook điều phối tải/ghi; screen dùng hook/context. Backend không tự sửa các file frontend.
 
-File TXT mô tả `.js`; frontend đang là TypeScript `.tsx`. Việc đổi đuôi và cú pháp thuộc đợt frontend, không thay đổi trong backend này. Bình luận/phản hồi chỉ có trong TXT, không có luồng thực tế ở demo HTML, nên chưa thêm module bình luận trong phạm vi khớp demo.
+File TXT mô tả `.js`; frontend đang là TypeScript `.tsx`. Luồng đánh giá và phản hồi có trong ứng dụng mobile qua chi tiết lịch hẹn, hóa đơn và tài khoản quản lý.
 
 
 ## Phân trang, báo cáo tóm tắt và giới hạn Firebase — 12/12/2026

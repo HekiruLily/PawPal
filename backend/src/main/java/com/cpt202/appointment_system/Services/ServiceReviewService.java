@@ -22,6 +22,7 @@ public class ServiceReviewService {
 
     public record Input(Integer stars, String content, String imageUrl) {}
     public record Response(String reply) {}
+    public record PendingPage(List<ServiceReview> items, int page, boolean hasNext) {}
 
     @Transactional
     public ServiceReview create(User customer, Integer aid, Input input) {
@@ -45,9 +46,10 @@ public class ServiceReviewService {
 
     public ServiceReview find(Integer aid) { return reviews.findById(aid).orElse(null); }
 
-    public List<ServiceReview> pending(int page) {
+    public PendingPage pending(int page) {
         require(page>=0 && page<100000,"Trang không hợp lệ.");
-        return reviews.findByReplyIsNullOrderByCreatedAtDescIdDesc(PageRequest.of(page,25));
+        var slice = reviews.findByReplyIsNullOrderByCreatedAtDescIdDesc(PageRequest.of(page, 25));
+        return new PendingPage(slice.getContent(), page, slice.hasNext());
     }
 
     @Transactional

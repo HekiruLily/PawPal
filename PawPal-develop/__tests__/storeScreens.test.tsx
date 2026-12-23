@@ -9,6 +9,7 @@ import { WorkingHoursScreen } from '../src/screens/WorkingHoursScreen';
 import { StoreClosureScreen } from '../src/screens/StoreClosureScreen';
 import { InvoiceScreen } from '../src/screens/InvoiceScreen';
 import { ServiceReviewScreen } from '../src/screens/ServiceReviewScreen';
+import { FeedbackScreen } from '../src/screens/FeedbackScreen';
 import { FormField } from '../src/components/FormField';
 import { ActionButton } from '../src/components/ActionButton';
 import { backendRequest } from '../src/api/backendSession';
@@ -90,6 +91,12 @@ const button = (title: string) =>
 const field = (label: string) =>
   tree.root.findAllByType(FormField).find(el => el.props.label === label)!
     .props;
+function useScreenFakeTimers() {
+  // React's async act needs the real task queue to finish a render.
+  jest.useFakeTimers({
+    doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'],
+  });
+}
 afterEach(() => {
   act(() => tree?.unmount());
   mockPreviews = undefined;
@@ -233,7 +240,7 @@ it('cancels a calendar selection without changing the form or submitting', async
   expect(request).toHaveBeenCalledTimes(1);
 });
 it('disables past days in the calendar and omits impossible dates', async () => {
-  jest.useFakeTimers();
+  useScreenFakeTimers();
   try {
     jest.setSystemTime(new Date('2028-02-15T03:00:00Z'));
     await render(StoreClosureScreen);
@@ -267,16 +274,16 @@ const paid = {
     groomerName: 'Mai',
   },
 };
-it('shares a paid invoice with the review screen until a write', async () => {
+it('revalidates the shared invoice when opening the review screen', async () => {
   mockPreviews = new Map();
   await render(InvoiceScreen, paid);
   act(() => tree.unmount());
   await render(ServiceReviewScreen, paid);
-  expect(request).toHaveBeenCalledTimes(1);
+  expect(request).toHaveBeenCalledTimes(2);
   act(() => tree.unmount());
   invalidatePreviews();
   await render(InvoiceScreen, { ...paid, canReview: false });
-  expect(request).toHaveBeenCalledTimes(2);
+  expect(request).toHaveBeenCalledTimes(3);
   expect(actions()).not.toContain('Đánh giá dịch vụ');
 });
 it('does not reuse another appointment invoice', async () => {
@@ -346,6 +353,50 @@ it('renders the reply without a submit action', async () => {
   expect(actions()).not.toContain('Gửi đánh giá');
   expect(JSON.stringify(tree.toJSON())).toContain('Cảm ơn');
 });
+
+it('reads a reply sent from another device when reopening or refreshing a review', async () => {
+  mockPreviews = new Map();
+  const waiting = { ...reviewed, review: { ...reviewed.review, reply: null } };
+  await render(InvoiceScreen, waiting);
+  act(() => tree.unmount());
+  await render(ServiceReviewScreen, reviewed);
+  expect(JSON.stringify(tree.toJSON())).toContain('Cảm ơn');
+  request.mockResolvedValue({ ...reviewed, review: { ...reviewed.review, reply: 'Đã nhận góp ý' } });
+  await act(async () => button('Làm mới').onPress());
+  expect(JSON.stringify(tree.toJSON())).toContain('Đã nhận góp ý');
+});
+
+it('reconciles a timed out review submission with the saved invoice', async () => {
+  await render(ServiceReviewScreen, paid);
+  request.mockImplementation((path, options) => {
+    if (options?.method === 'POST') return Promise.reject({ name: 'AbortError' });
+    return Promise.resolve(reviewed);
+  });
+  await act(async () => button('Gửi đánh giá').onPress());
+  expect(actions()).not.toContain('Gửi đánh giá');
+  expect(JSON.stringify(tree.toJSON())).toContain('Cảm ơn');
+});
+
+it('keeps the manager draft after a network error and refreshes after replying', async () => {
+  mockRole = 'manager';
+  const pending = { items: [{ id: 18, username: 'PawPal QA', stars: 4, content: 'Tốt' }], page: 0, hasNext: false };
+  await render(FeedbackScreen, pending);
+  expect(actions()).not.toContain('Trang sau');
+  expect(field('Phản hồi của cửa hàng').maxLength).toBe(500);
+  act(() => field('Phản hồi của cửa hàng').onChangeText('  Cảm ơn  '));
+  request.mockRejectedValueOnce({ name: 'AbortError' });
+  await act(async () => button('Gửi phản hồi').onPress());
+  expect(field('Phản hồi của cửa hàng').value).toBe('  Cảm ơn  ');
+  expect(field('Phản hồi của cửa hàng').error).toContain('Kết nối');
+
+  request.mockResolvedValueOnce(reviewed.review).mockResolvedValueOnce({ ...pending, items: [] });
+  await act(async () => button('Gửi phản hồi').onPress());
+  expect(request).toHaveBeenCalledWith('/maintain/api/feedback/18/reply', {
+    method: 'PUT', body: JSON.stringify({ reply: 'Cảm ơn' }),
+  }, true);
+  expect(tree.root.findAllByProps({ children: 'Đã gửi phản hồi.' }).length).toBeGreaterThan(0);
+  expect(actions()).not.toContain('Gửi phản hồi');
+});
 it.each([null, 'card', ''])(
   'never infers transfer for method %p',
   async method => {
@@ -403,7 +454,7 @@ describe('store clock in Vietnam', () => {
   const originalState = AppState.currentState;
   beforeEach(() => {
     AppState.currentState = 'active';
-    jest.useFakeTimers();
+    useScreenFakeTimers();
   });
   afterEach(() => {
     act(() => tree?.unmount());
@@ -508,7 +559,7 @@ it('toggles accepting new bookings without submitting until save', async () => {
 
 it('animates on entering and returning, not when editing a field', async () => {
   const timing = jest.spyOn(Animated, 'timing');
-  jest.useFakeTimers();
+  useScreenFakeTimers();
   try {
     await render(ManageStoreScreen);
     act(() => jest.advanceTimersByTime(32));
@@ -533,7 +584,7 @@ it('animates on entering and returning, not when editing a field', async () => {
 });
 it('shows the store directly when motion is reduced', async () => {
   mockReduced = true;
-  jest.useFakeTimers();
+  useScreenFakeTimers();
   try {
     const timing = jest.spyOn(Animated, 'timing');
     await render(StoreDetailScreen);

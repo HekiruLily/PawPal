@@ -1,10 +1,14 @@
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
 import { Share } from 'react-native';
-import { useGroomers } from '../src/hooks/useGroomers';
+import {
+  useGroomers,
+  usePublicGroomerDetail,
+  usePublicGroomers,
+} from '../src/hooks/useGroomers';
 import { useManagerStats } from '../src/hooks/useManagerStats';
 import { useReports } from '../src/hooks/useReports';
-import { groomerApi } from '../src/api/groomerApi';
+import { groomerApi, type Groomer, type PublicGroomerFilters } from '../src/api/groomerApi';
 import {
   managerApi,
   ReportFilter,
@@ -28,6 +32,7 @@ jest.mock('../src/api/groomerApi', () => ({
   groomerApi: {
     list: jest.fn(),
     listPublic: jest.fn(),
+    getPublicById: jest.fn(),
     create: jest.fn(),
     update: jest.fn(),
     remove: jest.fn(),
@@ -52,10 +57,20 @@ const summary = (revenue: number): ReportSummary => ({
   daily: [],
 });
 let staff: ReturnType<typeof useGroomers>;
+let publicStaff: ReturnType<typeof usePublicGroomers>;
+let publicStaffDetail: ReturnType<typeof usePublicGroomerDetail>;
 let stats: ReturnType<typeof useManagerStats>;
 let reports: ReturnType<typeof useReports>;
 function Staff({ manager = false }) {
   staff = useGroomers(manager);
+  return null;
+}
+function PublicStaff({ filters }: { filters?: PublicGroomerFilters }) {
+  publicStaff = usePublicGroomers(filters);
+  return null;
+}
+function PublicStaffDetail({ gid }: { gid: number }) {
+  publicStaffDetail = usePublicGroomerDetail(gid);
   return null;
 }
 function Stats({ period = '7' }: { period?: ReportPeriod }) {
@@ -77,6 +92,9 @@ beforeEach(() => {
   (groomerApi.listPublic as jest.Mock)
     .mockReset()
     .mockResolvedValue([{ gid: 2, name: 'Public staff' }]);
+  (groomerApi.getPublicById as jest.Mock)
+    .mockReset()
+    .mockResolvedValue({ gid: 2, name: 'Public staff' });
   (managerApi.getDashboard as jest.Mock)
     .mockReset()
     .mockResolvedValue(summary(100));
@@ -98,6 +116,63 @@ test('public staff never uses manager reads or writes; switching scope loads man
   expect(staff.items[0].gid).toBe(1);
   expect(groomerApi.list).toHaveBeenCalledTimes(1);
   await act(() => tree!.unmount());
+});
+
+test('public groomers passes filters and discards stale responses when filters change', async () => {
+  let resolveOld!: (value: Groomer[]) => void;
+  (groomerApi.listPublic as jest.Mock)
+    .mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          resolveOld = resolve;
+        }),
+    )
+    .mockResolvedValueOnce([{ gid: 5, name: 'BS. Đức', veterinary: true }]);
+  let tree!: Renderer.ReactTestRenderer;
+  await act(async () => {
+    tree = Renderer.create(<PublicStaff filters={{ q: 'anh' }} />);
+  });
+  expect(groomerApi.listPublic).toHaveBeenCalledWith({ q: 'anh' });
+  await act(async () =>
+    tree.update(<PublicStaff filters={{ q: 'anh', veterinary: true }} />),
+  );
+  expect(groomerApi.listPublic).toHaveBeenLastCalledWith({
+    q: 'anh',
+    veterinary: true,
+  });
+  await act(async () =>
+    resolveOld([{ gid: 9, name: 'Stale groomer', gender: 'Nữ', rank: 1 }]),
+  );
+  expect(publicStaff.items).toHaveLength(1);
+  expect(publicStaff.items[0].gid).toBe(5);
+  expect(groomerApi.list).not.toHaveBeenCalled();
+  await act(() => tree.unmount());
+});
+
+test('public groomer detail loads by gid, surfaces 404 status, and discards stale responses', async () => {
+  let resolveFirst!: (value: Groomer) => void;
+  (groomerApi.getPublicById as jest.Mock)
+    .mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          resolveFirst = resolve;
+        }),
+    )
+    .mockRejectedValueOnce(
+      Object.assign(new Error('Không tìm thấy nhân viên.'), { status: 404 }),
+    );
+  let tree!: Renderer.ReactTestRenderer;
+  await act(async () => {
+    tree = Renderer.create(<PublicStaffDetail gid={3} />);
+  });
+  await act(async () => tree.update(<PublicStaffDetail gid={9} />));
+  await act(async () =>
+    resolveFirst({ gid: 3, name: 'Linh cũ', gender: 'Nữ', rank: 2 }),
+  );
+  expect(publicStaffDetail.data).toBeNull();
+  expect(publicStaffDetail.errorStatus).toBe(404);
+  expect(groomerApi.getPublicById).toHaveBeenLastCalledWith(9);
+  await act(() => tree.unmount());
 });
 test('dashboard uses API periods and ignores late responses after account or role changes', async () => {
   let resolveOld: (value: ReportSummary) => void;

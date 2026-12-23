@@ -40,10 +40,13 @@ export type RootStackParamList = {
   Register: undefined;
   ResetPassword: undefined;
   Customer: NavigatorScreenParams<CustomerTabParamList> | undefined;
+  GroomerList: undefined;
+  GroomerDetail: { groomerId: number };
   Manager: NavigatorScreenParams<ManagerTabParamList> | undefined;
   GroomerSchedule: { groomerId: number; groomerName: string };
   BookingSuccess: { appointment: Appointment; edited?: boolean };
   Profile: undefined;
+  FirstRunIntro: undefined;
   Intro: undefined;
   Notifications: undefined;
   Users: undefined;
