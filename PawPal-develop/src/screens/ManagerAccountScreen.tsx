@@ -1,6 +1,17 @@
 import React from 'react';
+import { useFocusEffect } from '@react-navigation/native';
+import { managerApi } from '../api/managerApi';
+import { storeApi } from '../api/storeApi';
+import { prepareList } from '../api/previewCache';
 import Feather from 'react-native-vector-icons/Feather';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  AppState,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../hooks/useAuth';
 import { TopBar } from '../components/TopBar';
@@ -10,6 +21,20 @@ import { colors, ui } from '../theme';
 import { fonts } from '../theme/typography';
 export function ManagerAccountScreen({ navigation }: { navigation: any }) {
   const auth = useAuth();
+  const { user, listPreviews } = auth;
+  useFocusEffect(
+    React.useCallback(() => {
+      if (user?.role !== 'manager' || !listPreviews) return;
+      const scope = user.uid + ':manager:';
+      const timer = setTimeout(() => {
+        if (AppState.currentState !== 'active') return;
+        prepareList(listPreviews, storeApi.get, scope + 'store');
+        prepareList(listPreviews, managerApi.listFeedback, scope + '0');
+        prepareList(listPreviews, managerApi.listUsers, scope + 'users');
+      }, 300);
+      return () => clearTimeout(timer);
+    }, [user, listPreviews]),
+  );
   return (
     <SafeAreaView edges={['top']} style={ui.screen}>
       <TopBar title="Tài khoản" manager />

@@ -7,8 +7,18 @@ import { errorMessage } from '../utils/errors';
 
 // Only detail screens opt into showing their caller's snapshot during refresh.
 // Booking continues to wait for a fresh response before offering any slots.
-export function useStore(preview?: Store | null, freshForMs = 0) {
-  const state = useApiData(storeApi.get, 'store', preview ?? null, freshForMs);
+export function useStore(
+  preview?: Store | null,
+  freshForMs = 0,
+  reuseOnRemount = false,
+) {
+  const state = useApiData(
+    storeApi.get,
+    'store',
+    preview ?? null,
+    freshForMs,
+    reuseOnRemount,
+  );
   const refreshing = preview !== undefined && state.loading && !!state.data;
   return { ...state, refreshing, loading: state.loading && !refreshing };
 }

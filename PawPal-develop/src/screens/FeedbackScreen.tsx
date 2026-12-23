@@ -12,7 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { managerApi } from '../api/managerApi';
 import { EmptyState } from '../components/EmptyState';
 import { TopBar } from '../components/TopBar';
-import { useApiData } from '../hooks/useApiData';
+import { PREVIEW_FRESH_MS, useApiData } from '../hooks/useApiData';
 import { useSaveChanges } from '../hooks/useStore';
 import { DataState } from '../components/DataState';
 import type { Review } from '../api/appointmentApi';
@@ -22,7 +22,13 @@ import { IconButton } from '../components/IconButton';
 export function FeedbackScreen({ navigation }: { navigation: any }) {
   const [replies, setReplies] = useState<Record<number, string>>({});
   const [page, setPage] = useState(0);
-  const state = useApiData(() => managerApi.listFeedback(page), String(page));
+  const state = useApiData(
+    page === 0 ? managerApi.listFeedback : () => managerApi.listFeedback(page),
+    String(page),
+    null,
+    page === 0 ? PREVIEW_FRESH_MS : 0,
+    page === 0,
+  );
   const mutation = useSaveChanges();
   function reply(item: Review) {
     const text = replies[item.id]?.trim();

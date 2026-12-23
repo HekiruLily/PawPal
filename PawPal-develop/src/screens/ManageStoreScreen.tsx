@@ -13,6 +13,7 @@ import { FormField } from '../components/FormField';
 import { ActionButton } from '../components/ActionButton';
 import { useStore, useSaveChanges } from '../hooks/useStore';
 import { useImageUpload } from '../hooks/useImageUpload';
+import { PREVIEW_FRESH_MS } from '../hooks/useApiData';
 import { storeApi, StoreInfo } from '../api/storeApi';
 import { ROUTES } from '../navigation/routes';
 import type { RootScreenProps } from '../navigation/types';
@@ -21,7 +22,7 @@ import { ui, colors } from '../theme';
 export function ManageStoreScreen({
   navigation,
 }: RootScreenProps<'ManageStore'>) {
-  const state = useStore(null),
+  const state = useStore(null, PREVIEW_FRESH_MS, true),
     upload = useImageUpload(),
     mutation = useSaveChanges();
   const [draft, setDraft] = useState<StoreInfo | null>(null);

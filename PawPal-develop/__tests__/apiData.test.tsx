@@ -12,7 +12,10 @@ jest.mock('@react-navigation/native', () => ({
 }));
 let mockLists = new Map();
 jest.mock('../src/context/AuthContext', () => ({
-  useAuth: () => ({ user: { uid: 'alice' }, listPreviews: mockLists }),
+  useAuth: () => ({
+    user: { uid: 'alice', role: 'manager' },
+    listPreviews: mockLists,
+  }),
 }));
 let result: ReturnType<typeof useApiData<string>>;
 function Probe({
@@ -230,4 +233,34 @@ test('session preparation cannot overwrite a refresh, write or logout', async ()
     await pending;
     expect(cache.get(load)?.size || 0).toBe(0);
   }
+});
+
+test('prepared manager lists do not cross screens or hide later writes', async () => {
+  mockLists = new Map();
+  const store = jest.fn(async () => 'store');
+  const comments = jest.fn(async () => 'feedback');
+  await prepareList(mockLists, store, 'alice:manager:store');
+  await prepareList(mockLists, comments, 'alice:manager:0');
+  let tree: Renderer.ReactTestRenderer;
+  const page = (load: () => Promise<string>, period: string) => (
+    <Probe load={load} period={period} freshForMs={15000} share />
+  );
+  await act(async () => {
+    tree = Renderer.create(page(store, 'store'));
+  });
+  expect(result!.data).toBe('store');
+  expect(store).toHaveBeenCalledTimes(1);
+  await act(() => tree!.unmount());
+  await act(async () => {
+    tree = Renderer.create(page(comments, '0'));
+  });
+  expect(result!.data).toBe('feedback');
+  expect(comments).toHaveBeenCalledTimes(1);
+  await act(() => tree!.unmount());
+  invalidatePreviews();
+  await act(async () => {
+    tree = Renderer.create(page(store, 'store'));
+  });
+  expect(store).toHaveBeenCalledTimes(2);
+  await act(() => tree!.unmount());
 });
