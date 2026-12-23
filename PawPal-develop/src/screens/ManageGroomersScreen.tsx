@@ -13,12 +13,16 @@ import { DataState } from '../components/DataState';
 import { EmptyState } from '../components/EmptyState';
 import { BottomSheetModal } from '../components/BottomSheetModal';
 import { GroomerForm } from '../components/GroomerForm';
+import { ROUTES } from '../navigation/routes';
+import type { ManagerScreenProps } from '../navigation/types';
 import { colors, ui } from '../theme';
 import { fonts } from '../theme/typography';
 import { errorMessage, isNetworkFailure } from '../utils/errors';
 import { searchText } from '../utils/validators';
 
-export function ManageGroomersScreen() {
+export function ManageGroomersScreen({
+  navigation,
+}: ManagerScreenProps<'Groomers'>) {
   const data = useGroomers();
   const image = useImageUpload();
   const { showSuccess } = useToast();
@@ -185,17 +189,25 @@ export function ManageGroomersScreen() {
                 </View>
               </View>
             </View>
-            <View style={ui.between}>
-              <Text style={styles.status}>
-                {item.acceptingAppointments !== false
-                  ? 'Đang nhận lịch'
-                  : 'Tạm ngưng'}
-              </Text>
-              <Text style={ui.meta}>
-                {item.upcomingAppointmentCount || 0} lịch sắp tới
-              </Text>
-            </View>
+            <Text style={styles.status}>
+              {item.acceptingAppointments !== false
+                ? 'Đang nhận lịch'
+                : 'Tạm ngưng'}
+            </Text>
             <View style={styles.actions}>
+              <ActionButton
+                title={`Xem lịch sắp tới (${item.upcomingAppointmentCount ?? 0})`}
+                accessibilityLabel={`Xem ${item.upcomingAppointmentCount ?? 0} lịch sắp tới của ${item.name}`}
+                icon="calendar"
+                variant="secondary"
+                size="small"
+                onPress={() =>
+                  navigation.navigate(ROUTES.GROOMER_SCHEDULE, {
+                    groomerId: item.gid,
+                    groomerName: item.name,
+                  })
+                }
+              />
               <ActionButton
                 title={
                   item.acceptingAppointments !== false

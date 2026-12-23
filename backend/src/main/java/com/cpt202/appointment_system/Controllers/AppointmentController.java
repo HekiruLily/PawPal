@@ -1,7 +1,9 @@
 package com.cpt202.appointment_system.Controllers;
 
 import javax.servlet.http.HttpSession;
+import java.time.LocalDate;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.*;
 import com.cpt202.appointment_system.Common.Result;
 
@@ -35,12 +37,13 @@ public class AppointmentController {
     @GetMapping("/api/appointments")
     public Result<?> list(@RequestParam(required = false) String status, @RequestParam(required = false) String q,
             @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size,
-            @RequestParam(defaultValue = "all") String view, HttpSession session) {
+            @RequestParam(defaultValue = "all") String view,
+            @RequestParam(required = false) @DateTimeFormat(pattern = "uuuu-MM-dd") LocalDate date, HttpSession session) {
         var customer = sessions.customer(session);
         if ("upcoming".equals(view) && Integer.valueOf(0).equals(page) && Integer.valueOf(1).equals(size)
-                && status == null && q == null)
+                && status == null && q == null && date == null)
             return Result.success(booking.nextForCustomer(customer), "OK");
-        return Result.success(booking.list(customer, false, status, q, page, size, view), "OK");
+        return Result.success(booking.list(customer, false, status, q, page, size, view, date), "OK");
     }
     @GetMapping("/api/appointments/{aid}")
     public Result<?> detail(@org.springframework.web.bind.annotation.PathVariable Integer aid, HttpSession session) {

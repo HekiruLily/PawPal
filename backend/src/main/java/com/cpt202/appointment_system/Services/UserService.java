@@ -48,7 +48,7 @@ public class UserService {
 
     // CYZ
     public List<User> listAllCustomers_M() {
-        return userRepo.findByType(0);
+        return userRepo.findByType(0).stream().filter(user -> user.getArchivedAt() == null).toList();
     }
 
     // CYZ
@@ -57,23 +57,20 @@ public class UserService {
     public Result<?> viewOneCustomer_M(Integer uid) {
         User user = userRepo.findByUid(uid);
 
-        if (user != null) {
+        if (user != null && Integer.valueOf(0).equals(user.getType())) {
             List<Appointment> al = appointmentRepo.findByUser(user);
             List<Pet> pl = petRepo.findByUser(user);
             UserTool ut = new UserTool(user, al, pl);
             return Result.success(ut, "Find All Info About This Customer!");
         }
 
-        return Result.error("-1", "Customer Doesn't Exist.");
+        throw new com.cpt202.appointment_system.Common.ApiException(404, "Không tìm thấy khách hàng.");
 
     }
 
     // CYZ
     public List<User> searchCustomerByName_M(String username) {
-        String query = com.cpt202.appointment_system.Utils.TextUtil.search(username);
-        return userRepo.findByType(0).stream().filter(u -> com.cpt202.appointment_system.Utils.TextUtil.search(
-                u.getUsername() + " " + u.getName() + " " + u.getEmail() + " " + u.getPhoneNumber()).contains(query))
-                .collect(java.util.stream.Collectors.toList());
+        return listAllCustomers_M().stream().filter(user -> ManagerCustomerService.matches(user, username)).toList();
     }
 
     
@@ -112,8 +109,9 @@ public class UserService {
     // This method roughly overwrites the original object 
     // by creating a new user object. 
     // Optimization may be required.
+    @org.springframework.transaction.annotation.Transactional
     public Result<?> editProfile_C(User user) {
-        User user1 = userRepo.findByUid(user.getUid());
+        User user1 = userRepo.lockByUid(user.getUid()).orElse(null);
         if(user1 != null) {
             user1.setUsername(user.getUsername());
             if (user.getPassword() != null && !user.getPassword().isBlank()) user1.setPassword(login.hash(user.getPassword()));
@@ -137,72 +135,18 @@ public class UserService {
 
 
 
+    @org.springframework.transaction.annotation.Transactional
     public Integer editAccount_C(MultipartFile file, User user) {
-
-        Integer uid = sessions.current().getUid();
-        user.setUid(uid);
-        User originUser = userRepo.findByUid(uid);
-
-        String username = originUser.getUsername();
-        String password = originUser.getPassword();
-        Integer type = originUser.getType();
-        Timestamp registrationTime = originUser.getRegistrationTime();
-        String gender = originUser.getGender();
-        String phoneNumber = originUser.getPhoneNumber();
-        String email = originUser.getEmail();
-        Integer failedLoginAttempts = originUser.getFailedLoginAttempts();
-        String imageURL = originUser.getImageURL();
-
-        user.setFirebaseUid(originUser.getFirebaseUid());
-        user.setName(originUser.getName());
-        user.setAddress(originUser.getAddress());
-        user.setLockedUntil(originUser.getLockedUntil());
-        user.setType(type);
-        user.setRegistrationTime(registrationTime);
-        user.setGender(gender);
-        user.setFailedLoginAttempts(failedLoginAttempts);
-
-        if ((user.getUsername() == null || user.getUsername().isBlank())){
-            user.setUsername(username);
-        }
-
-        if ((user.getEmail() == null || user.getEmail().isBlank())){
-            user.setEmail(email);
-        }
-
-        if ((user.getPassword() == null || user.getPassword().isBlank())){
-            user.setPassword(password);
-        } else {
-            user.setPassword(login.hash(user.getPassword()));
-        }
-
-        if ((user.getPhoneNumber() == null || user.getPhoneNumber().isBlank())){
-            user.setPhoneNumber(phoneNumber);
-        }
-
-
-        String uidString= Integer.toString(uid);
         String imagePath = file == null || file.isEmpty() ? "0" : uploads.save(file);
-
-        
-        if (imagePath.equals("0") || imagePath.equals("-1")){
-            user.setImageURL(imageURL);
-            userRepo.save(user);
-            return 0;
-        }
-
-        
-        if (imagePath.equals("-2")){
-            return 2;
-        }
-       
-       
-        if (imagePath.equals("-3")){
-            return 3;
-        }
-        
-        user.setImageURL(imagePath);
-        userRepo.save(user);
+        if (imagePath.equals("-2")) return 2;
+        if (imagePath.equals("-3")) return 3;
+        User account = userRepo.lockByUid(sessions.current().getUid())
+                .orElseThrow(() -> new com.cpt202.appointment_system.Common.ApiException(404, "Không tìm thấy khách hàng."));
+        if (user.getUsername() != null && !user.getUsername().isBlank()) account.setUsername(user.getUsername());
+        if (user.getEmail() != null && !user.getEmail().isBlank()) account.setEmail(user.getEmail());
+        if (user.getPassword() != null && !user.getPassword().isBlank()) account.setPassword(login.hash(user.getPassword()));
+        if (user.getPhoneNumber() != null && !user.getPhoneNumber().isBlank()) account.setPhoneNumber(user.getPhoneNumber());
+        if (!imagePath.equals("0") && !imagePath.equals("-1")) account.setImageURL(imagePath);
         return 0;
 
     }

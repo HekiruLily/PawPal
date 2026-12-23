@@ -19,6 +19,7 @@ import lombok.Data;
 
 @Data
 @Entity
+@org.hibernate.annotations.DynamicUpdate
 public class User {
     @Column(length = 128, unique = true)
     @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
@@ -27,6 +28,23 @@ public class User {
     private String address;
     private java.time.Instant lockedUntil;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Boolean contactOnly;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(length = 100, unique = true)
+    private String contactEmail;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(length = 80, unique = true)
+    private String customerCreationKey;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(length = 64)
+    private String customerCreationFingerprint;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private java.time.Instant archivedAt;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Integer archivedBy;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Boolean customerProjectionPending;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

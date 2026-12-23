@@ -46,7 +46,7 @@ public class FirebaseBridgeService {
         }
     }
     private User syncAccount(FirebaseService.Identity identity, String uid, boolean manager, JsonNode profile) {
-        User user = users.findByFirebaseUid(uid).orElse(null);
+        User user = users.lockByFirebaseUid(uid).orElse(null);
         if (user == null) {
             // Never merge by email alone: an existing SQL account must be linked by an administrator.
             if (users.existsByEmail(identity.email().toLowerCase(Locale.ROOT)))
@@ -56,8 +56,11 @@ public class FirebaseBridgeService {
             user.setFirebaseUid(uid); user.setRegistrationTime(Timestamp.from(Instant.now()));
         }
         user.setEmail(identity.email().toLowerCase(Locale.ROOT)); user.setType(manager ? 1 : 0);
-        user.setName(profile.path("name").asText(identity.email()));
-        user.setPhoneNumber(profile.path("phoneNumber").asText(null)); user.setAddress(profile.path("address").asText(null));
+        if (!Boolean.TRUE.equals(user.getCustomerProjectionPending())) {
+            user.setName(profile.path("name").asText(identity.email()));
+            user.setPhoneNumber(profile.path("phoneNumber").asText(null));
+            user.setAddress(profile.path("address").asText(null));
+        }
         return users.saveAndFlush(user);
     }
     public record Selection(JsonNode pet, Map<String, JsonNode> services) {}

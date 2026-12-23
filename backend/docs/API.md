@@ -57,7 +57,7 @@ Mật khẩu mới tối thiểu 8 ký tự và tối đa 72 byte UTF-8; lưu BC
 | POST | `/Appointment/api/slots?date=yyyy-MM-dd` | Body `petId, serviceIds, groomerId?`; trả `startTime, groomerId` còn trống |
 | POST | `/Appointment/api/availability?date=yyyy-MM-dd` | Cùng body lấy giờ trống; trả `{quote, slots}` từ một snapshot danh mục, dùng cho form mobile |
 | POST | `/Appointment/api/appointments` | Gửi yêu cầu đặt lịch |
-| GET | `/Appointment/api/appointments?status=&q=` | Lịch của mình; status có thể `all` |
+| GET | `/Appointment/api/appointments` | Lịch của khách đang đăng nhập. Có thể kết hợp `view`, `status`, `q`, `date` và phân trang. |
 | GET | `/Appointment/api/appointments/{aid}` | Chi tiết có version |
 | PUT | `/Appointment/api/appointments/{aid}` | Sửa một lần, khi pending; gửi booking body và version |
 | POST | `/Appointment/api/appointments/{aid}/cancel?version=0` | Hủy lịch theo điều kiện thời gian |
@@ -104,14 +104,41 @@ Form nhân viên chấp nhận số điện thoại tùy chọn: chuỗi rỗng 
 | GET / POST | `/maintain/api/groomers` | GET trả mảng; POST Groomer |
 | PUT / DELETE | `/maintain/api/groomers/{gid}` | PUT Groomer; chặn DELETE nếu có lịch sử |
 | POST | `/maintain/api/groomers/{gid}/accepting?accepting=false` | Tạm ngưng/mở nhân viên |
-| GET | `/maintain/api/users?q=` | Chỉ khách hàng, không có mật khẩu |
-| GET | `/maintain/api/appointments?status=&q=` | Tìm theo mã/khách/thú cưng/dịch vụ |
+| GET | `/maintain/api/users?q=&archived=false` | Mảng thẻ khách hàng. Dùng `archived=true` để xem hồ sơ lưu trữ. |
+| GET | `/maintain/api/users/{uid}` | Chi tiết, `kind` là `contact`, `firebase` hoặc `legacy`, kèm `archivedAt` và `version`. |
+| GET | `/maintain/api/users/{uid}/pets` | Hồ sơ thú cưng đang hoạt động, định danh bằng `petKey`. |
+| GET | `/maintain/api/users/{uid}/appointments?page=0&size=20` | Lịch riêng của khách, sắp theo `startTime DESC, aid DESC`. Trả `items`, `page`, `size`, `hasNext`. `size` từ 1 đến 50. |
+| POST | `/maintain/api/users` | Tạo hồ sơ tại quầy từ `name`, `phoneNumber`, `email`, `address` và `requestId`. |
+| PUT | `/maintain/api/users/{uid}` | Cập nhật `name`, `phoneNumber`, `address` kèm `version`. Chỉ hồ sơ tại quầy nhận thêm `email` liên hệ. |
+| DELETE | `/maintain/api/users/{uid}` | Lưu trữ hồ sơ. Gọi lại trên hồ sơ đã lưu trữ trả thành công. |
+| GET | `/maintain/api/appointments?status=&q=&date=&groomerId=` | Lọc theo trạng thái, từ khóa, ngày và nhân viên |
+| GET | `/maintain/api/appointments/capabilities` | Trả `{ "managerRescheduleEnabled": false }` trong `data` |
 | GET | `/maintain/api/appointments/{aid}` | Chi tiết |
+| GET | `/maintain/api/appointments/{aid}/reschedule-slots?date=2026-12-25&version=7` | Trả mảng giờ trống gồm `startTime` có múi giờ và `groomerId` |
+| POST | `/maintain/api/appointments/{aid}/reschedule` | Nhận `{ "startTime": "2026-12-25T09:30:00+07:00", "version": 7 }` và trả lịch với phiên bản mới |
 | POST | `/maintain/api/appointments/{aid}/assign` | `{ "groomerId": 2, "version": 0 }` |
 | POST | `/maintain/api/appointments/{aid}/status` | `{ "status": "confirmed", "groomerId": 2, "version": 0 }` |
 | GET | `/maintain/api/dashboard?period=7` | Tổng quan cùng nguồn báo cáo |
 | GET | `/maintain/api/reports?period=7` | `7`, `30`, `all`; hoặc `from=...&to=...` |
 | GET | `/maintain/api/reports.csv?period=7` | CSV chi tiết, cùng bộ lọc báo cáo |
+
+Ví dụ báo cáo theo khoảng tùy chọn dùng `GET /maintain/api/reports?from=2026-12-10&to=2026-12-12&summary=true`. CSV tương ứng dùng `GET /maintain/api/reports.csv?from=2026-12-10&to=2026-12-12`. Truyền cả hai mốc theo định dạng `YYYY-MM-DD`. Khoảng tính theo ngày bắt đầu lịch hẹn tại `Asia/Ho_Chi_Minh` và bao gồm hai ngày đã chọn. Thiếu một mốc, ngày sai hoặc khoảng đảo ngược trả HTTP 400. Khi truyền cặp ngày hợp lệ, cặp ngày được ưu tiên hơn `period`.
+
+`uniqueCustomerCount` đếm số UID có ít nhất một lịch hoàn thành trong kỳ, bao gồm trạng thái cũ `finished`. `customerCount` của dashboard đếm tổng hồ sơ khách hàng. `daily[].revenue` lấy tổng tiền đã ghi của các lịch hoàn thành theo ngày hẹn. App tính tỷ trọng mỗi dịch vụ trên tổng `serviceCounts`, trong đó một lịch có thể có nhiều lượt dịch vụ và lịch đã hủy, bị từ chối hoặc hết hạn được loại khỏi thống kê lượt.
+
+Các API khách hàng yêu cầu vai trò quản lý. `uid` là mã SQL của khách. Form tạo yêu cầu ít nhất một trong hai trường email liên hệ hoặc số điện thoại. `requestId` gồm 16–36 ký tự chữ, số, dấu gạch ngang hoặc gạch dưới. Khi thử lại sau mất kết nối, gửi cùng mã và cùng nội dung để nhận lại hồ sơ đã tạo.
+
+Mã lỗi `409` gồm `CUSTOMER_EMAIL_EXISTS` (trả `data.uid` để mở hồ sơ), `CUSTOMER_REQUEST_REUSED`, `CUSTOMER_VERSION_CONFLICT`, `CUSTOMER_ARCHIVED` và `CUSTOMER_OPEN_APPOINTMENTS`. Lưu trữ giữ hồ sơ thú cưng, lịch cũ và báo cáo. Khách đã lưu trữ vẫn xem được lịch cũ. Khi tạo lịch mới, API đặt lịch trả `409 CUSTOMER_ARCHIVED`.
+
+Profile MySQL online dùng chế độ kiểm tra schema. Áp dụng một lần [migration khách hàng](migrations/manager-customers.sql) vào cơ sở dữ liệu đích trước khi chạy backend mới. Các bản ghi hiện hữu bắt đầu ở trạng thái đang hoạt động. Profile phát triển dùng Hibernate schema update.
+
+`date=YYYY-MM-DD` lọc theo ngày bắt đầu ở `Asia/Ho_Chi_Minh`. `groomerId` là số nguyên dương và có thể trỏ đến nhân viên đã tạm ngưng. Các điều kiện `view`, `status`, `q`, `date` và `groomerId` kết hợp trước phân trang. Ngày sai hoặc `groomerId` sai trả `400`. Với `view=today` hoặc `view=agenda`, truyền ngày khác hôm nay sẽ nhận mảng rỗng.
+
+Để xem trang đầu của lịch sắp tới đã phân công cho nhân viên có `gid=7`, gọi `GET /maintain/api/appointments?view=upcoming&groomerId=7&page=0&size=10`. API dùng cùng điều kiện với `upcomingAppointmentCount` trên thẻ nhân viên, gồm lịch có giờ bắt đầu sau thời điểm truy vấn và có trạng thái `pending` hoặc `confirmed` (bao gồm trạng thái cũ `accepted`). Kết quả sắp tăng dần theo `startTime` và `aid`.
+
+Quyền dời lịch mặc định tắt. Đặt `PAWPAL_MANAGER_RESCHEDULE_ENABLED=true` cho tiến trình backend của cửa hàng và khởi động lại để cấp quyền. Hai API dời lịch yêu cầu vai trò quản lý và cấu hình bật. Có thể dời lịch chờ xác nhận hoặc đã xác nhận còn ở tương lai. Giờ mới dùng mốc 30 phút trong khung 08:00–18:00 theo giờ cửa hàng và cần đủ thời lượng cho cả nhân viên đang phụ trách và thú cưng. Dời thành công cập nhật ngày giờ trên lịch và tạo một thông báo cho khách.
+
+API dời lịch trả `400` khi đầu vào sai, `403` khi thiếu quyền, `404` khi không thấy lịch và `409` khi lịch đã đổi phiên bản, không còn đủ điều kiện hoặc giờ mới bị trùng. Giờ trống chỉ phản ánh dữ liệu lúc tra cứu. Backend kiểm tra lại khi lưu.
 
 ServiceType: `serviceName, basicPrice, serviceTime, active, category, veterinary, description, imageURL, packageItems, discountPercent, promotionStart, promotionEnd`. `packageItems` là mảng ID dịch vụ đơn; không lồng gói hoặc chọn gói cùng thành phần trùng. Thời lượng 5–600 phút; ưu đãi 0–99%, bắt buộc khoảng ngày khi >0, làm tròn xuống VND.
 
@@ -123,7 +150,23 @@ Trạng thái: `pending → confirmed/rejected`; `confirmed → completed/cancel
 
 Báo cáo lọc theo ngày bắt đầu lịch ở Việt Nam (từ đầu ngày đến hết ngày), doanh thu chỉ lịch completed; dịch vụ phổ biến loại cancelled/rejected/expired. CSV có từng lịch, escape dấu phẩy/nháy/xuống dòng và xử lý ô có thể bị phần mềm bảng tính hiểu là công thức.
 
-`GET /maintain/api/dashboard` có `petCount`: tổng hồ sơ thú cưng chưa xóa, bao gồm bản ghi cũ có cờ `deleted` null. `daily[].appointments` chỉ đếm lịch còn được tính trong biểu đồ (pending, confirmed, completed), loại cancelled/rejected/expired như HTML Nắng Mật Ong. `totalAppointments` và `statusCounts` vẫn bao gồm các trạng thái để thống kê/xuất CSV đầy đủ.
+`GET /maintain/api/dashboard` trả `data.petCount` là tổng hồ sơ thú cưng đang hoạt động tại thời điểm tải, dùng cùng quy tắc với danh sách `/maintain/api/pets` khi không có từ khóa. Tổng gồm hồ sơ hợp lệ từ Firebase Realtime Database (`ownerId` khớp UID trên đường dẫn) và hồ sơ MySQL độc lập (`firebaseKey IS NULL`, có chủ nuôi, `type` khác chuỗi rỗng, `deleted` là `false` hoặc `null`). Bản ghi MySQL liên kết phục vụ lịch sử đặt lịch. Tổng dùng cho cả hai chế độ `summary` và không phụ thuộc vào `period`.
+
+Với `PAWPAL_FIREBASE_ENABLED=false`, `petCount` chỉ tính hồ sơ MySQL độc lập. Khi Firebase được bật nhưng bước đọc hồ sơ lỗi hoặc quá thời gian sau khi đã xác thực, Dashboard trả `petCount: null` cùng các số liệu SQL. Giá trị `0` thể hiện tổng đã tính thành công và không có hồ sơ phù hợp.
+
+`daily[].appointments` chỉ đếm lịch còn được tính trong biểu đồ (pending, confirmed, completed), loại cancelled/rejected/expired như HTML Nắng Mật Ong. `totalAppointments` và `statusCounts` vẫn bao gồm các trạng thái để thống kê/xuất CSV đầy đủ.
+
+### Quản lý thú cưng toàn cửa hàng
+
+| Method | Tuyến | Dữ liệu |
+| --- | --- | --- |
+| GET | `/maintain/api/pets` | `q` tùy chọn, tối đa 100 ký tự. Tìm tên thú cưng hoặc tên chủ nuôi có dấu hoặc không dấu. `page` từ 0 và `size` mặc định 20, giới hạn 1–50. Phản hồi gồm `items`, `page`, `size`, `total`, `hasNext`. |
+| GET | `/maintain/api/pets/{petKey}` | Trả `petKey`, `name`, `species`, `ownerName`, `imageURL`, `breed`, `age`, `size`, `gender`, `notes` và `version`. |
+| PUT | `/maintain/api/pets/{petKey}` | Nhận `version` từ lần đọc và các trường `name`, `species`, `breed`, `age`, `size`, `gender`, `notes`. Gửi `imageURL` khi đổi ảnh. Trả chi tiết và phiên bản của hồ sơ sau khi lưu. |
+
+Danh sách gồm hồ sơ Firebase tại `pets/{uid}/{petId}` và hồ sơ MySQL độc lập còn hoạt động. Hồ sơ Firebase dùng khóa `firebase:{uid}:{petId}`. Hồ sơ MySQL dùng `sql:{pid}`. App mã hóa `petKey` khi đặt vào URL. Mỗi dòng trả `petKey`, `name`, `species`, `ownerName` và `imageURL`. Backend lọc trước khi chọn trang và sắp xếp theo tên thú cưng đã chuẩn hóa, sau đó theo khóa hồ sơ.
+
+Các tuyến này yêu cầu quyền quản lý. `version` là chuỗi do máy chủ cấp và cần gửi nguyên giá trị khi lưu. `400` báo đầu vào không hợp lệ. `401` yêu cầu đăng nhập và `403` báo thiếu quyền. `404` báo hồ sơ không còn khả dụng. `409` báo hồ sơ đã thay đổi trong lúc chỉnh sửa. Tải lại chi tiết và đối chiếu trước khi lưu lại. Nếu kết nối Firebase gián đoạn (`503`), kiểm tra phiên bản trên máy chủ trước khi gửi lại yêu cầu lưu.
 
 ## Frontend cần nối tiếp
 
@@ -137,8 +180,9 @@ File TXT mô tả `.js`; frontend đang là TypeScript `.tsx`. Việc đổi đu
 - `GET /Appointment/api/appointments?page=0&size=20` và `GET /maintain/api/appointments?page=0&size=20`: trả `data` là mảng như trước, trang đánh số từ 0; size 1–100, page tối đa 100000. Phải truyền cả page lẫn size. Trang không còn dữ liệu trả mảng rỗng. Tham số status/q giữ nguyên. Không truyền page/size vẫn trả danh sách đầy đủ để không làm mất lịch trên frontend hiện tại; client cần chủ động dùng phân trang khi dữ liệu lớn.
 - Truy vấn lọc chủ sở hữu và trạng thái tại SQL, xếp startTime giảm dần rồi aid giảm dần để ổn định trang. Tìm kiếm tiếng Việt không dấu vẫn dùng TextUtil trong các batch SQL tối đa 100 lịch; khi tìm trang sâu hoặc từ khóa ít kết quả vẫn phải quét nhiều batch, chưa phải tìm kiếm full-text tại DB.
 - Từ 15/12/2026, tham số tùy chọn `view` nhận `all` (mặc định), `upcoming`, `history`, `today`, `agenda`. `upcoming` lấy lịch pending/confirmed trong tương lai và xếp giờ tăng dần, `history` lấy phần còn lại. `today` lấy mọi trạng thái trong ngày Việt Nam, `agenda` chỉ lấy pending/confirmed/completed trong ngày và xếp giờ tăng dần. Tất cả điều kiện thời gian/quyền/trạng thái được áp dụng trước phân trang, mỗi thứ tự có aid để phân biệt lịch cùng giờ. `q` tiếp tục tìm kiếm tiếng Việt không dấu trước khi chọn trang.
+- Với API khách, `date=YYYY-MM-DD` lọc theo giờ bắt đầu của lịch, từ đầu ngày đã chọn đến trước đầu ngày kế tiếp theo `Asia/Ho_Chi_Minh`. Bỏ `date` để xem toàn bộ phạm vi của tab. Ví dụ `GET /Appointment/api/appointments?view=history&status=completed&q=tam&date=2026-12-21&page=0&size=10` tìm dịch vụ “Tắm” trong các lịch đã hoàn thành ngày 21/12 của khách. Cũng có thể nhập tên thú cưng hoặc mã lịch đang hiển thị vào `q`. Ngày sai như `2026-02-30` hoặc `21/12/2026` trả HTTP 400.
 - Frontend tải trang 10 lịch trên màn danh sách, trang chủ lấy một lịch gần nhất, dashboard lấy tối đa 10 lịch hôm nay và số đếm đầy đủ từ báo cáo tổng hợp. Màn quản lý ghi rõ số đã tải. Dashboard/biểu đồ dùng summary=true, CSV tải riêng với cùng kỳ báo cáo và Firebase Bearer khi bấm xem/chia sẻ, không xuất từ trang lịch đang hiển thị.
-- `GET /maintain/api/reports?period=all&summary=true` và `GET /maintain/api/dashboard?period=7&summary=true`: bỏ trường appointments khỏi response, giữ các số liệu và biểu đồ. Khi summary=false hoặc không truyền, response cũ vẫn có appointments. Báo cáo tính nhóm ngày/trạng thái/doanh thu/tỷ lệ dịch vụ tại SQL, kể cả trạng thái cũ accepted/finished và pending đã hết hạn.
+- `GET /maintain/api/reports?period=all&summary=true` và `GET /maintain/api/dashboard?period=7&summary=true`: bỏ trường appointments khỏi response, giữ các số liệu và biểu đồ. Khi summary=false hoặc không truyền, response cũ vẫn có appointments. SQL tổng hợp ngày, trạng thái, doanh thu, lượt dịch vụ và khách có lịch hoàn thành, kể cả dữ liệu trạng thái cũ.
 - Danh sách nhân viên đếm lịch sắp tới bằng GROUP BY, không tải toàn bộ lịch. Dashboard đếm khách/lịch chờ bằng SQL.
 - Firebase readMany có 8 worker, hàng đợi tối đa 128 tác vụ; quá tải trả 503. Mỗi batch có thời hạn tổng mặc định 8000 ms, cấu hình `pawpal.firebase.read-timeout-ms` (trên môi trường Spring có thể dùng PAWPAL_FIREBASE_READ_TIMEOUT_MS). Timeout hoặc gián đoạn sẽ hủy tác vụ của batch và dọn hàng đợi; không trả dữ liệu quyền/danh mục một phần.
 - Giờ trống không giữ chỗ. Tạo/sửa lịch ghi chỉ mục bảo vệ Firebase và đọc dữ liệu Firebase trước khi mở transaction khóa lịch MySQL; transaction ghi có timeout 15 giây. Trong đoạn khóa, server kiểm tra chủ sở hữu, phiên bản, báo giá và trùng lịch bằng snapshot mới lấy của chính request. Không cache danh mục/quyền giữa các request. Hai hệ thống không có transaction phân tán; thay đổi Firebase đang diễn ra đồng thời không thể có cam kết atomic với SQL. Khi ghi SQL thất bại, dọn reservation mới; reservation cũ chỉ gỡ sau khi sửa/hủy SQL commit thành công.

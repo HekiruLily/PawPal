@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.http.MediaType;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -16,6 +17,8 @@ import com.cpt202.appointment_system.Common.*;
 import com.cpt202.appointment_system.Models.*;
 import com.cpt202.appointment_system.Repositories.*;
 import com.cpt202.appointment_system.Services.*;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -364,6 +367,9 @@ class BookingIntegrationTest {
         Groomer g = new Groomer(); g.setName("Nhân viên"); g.setGender("Nữ"); g.setRank(1); g.setAcceptingAppointments(true); groomer = groomers.save(g);
         bath = services.save(new ServiceType("Tắm", 60, 180000)); nails = services.save(new ServiceType("Cắt móng", 30, 50000));
     }
+    @AfterEach void resetReschedulePermission() {
+        ReflectionTestUtils.setField(booking, "managerRescheduleEnabled", false);
+    }
     private Pet pet(User user, String name) { Pet p = new Pet(); p.setName(name); p.setUser(user); p.setType("Chó"); p.setSize("Vừa"); p.setAge(3); return pets.save(p); }
     private BookingForm form(Pet p, ServiceType... selected) {
         BookingForm f = new BookingForm(); f.setPetId(p.getPid()); f.setServiceIds(Arrays.stream(selected).map(ServiceType::getSid).collect(java.util.stream.Collectors.toList()));
@@ -372,12 +378,152 @@ class BookingIntegrationTest {
     }
     private MockHttpSession session(User u) { MockHttpSession s = new MockHttpSession(); SessionService.bind(s, u); return s; }
     private Appointment row(String status, Instant start) {
+        return row(pet, bath, status, start, 180000);
+    }
+    private Appointment row(Pet subject, ServiceType service, String status, Instant start, long amount) {
         Appointment a = new Appointment();
-        a.setUser(customer); a.setPet(pet); a.setPetName(pet.getName()); a.setGroomer(groomer);
-        a.setServiceType(bath); a.setStatus(status); a.setCreateTime(Timestamp.from(Instant.now()));
+        a.setUser(subject.getUser()); a.setPet(subject); a.setPetName(subject.getName()); a.setGroomer(groomer);
+        a.setServiceType(service); a.setStatus(status); a.setCreateTime(Timestamp.from(Instant.now()));
         a.setStartTime(Timestamp.from(start)); a.setFinishTime(Timestamp.from(start.plusSeconds(3600)));
-        a.setTotalprice(180000d); a.setDurationMinutes(60);
+        a.setTotalprice((double) amount); a.setDurationMinutes(60);
         return appointments.saveAndFlush(a);
+    }
+
+    @Test void managerCombinesDayStaffStatusAndSearchBeforePagination() throws Exception {
+        Groomer paused = new Groomer(); paused.setName("Tạm ngưng"); paused.setGender("Nữ");
+        paused.setRank(1); paused.setAcceptingAppointments(false);
+        paused = groomers.save(paused);
+        LocalDate date = LocalDate.now(ApiViews.ZONE).plusDays(2);
+        Instant start = date.atStartOfDay(ApiViews.ZONE).toInstant();
+        Instant end = date.plusDays(1).atStartOfDay(ApiViews.ZONE).toInstant();
+        Appointment first = row("confirmed", start);
+        first.setGroomer(paused); appointments.saveAndFlush(first);
+        Appointment last = row("accepted", end.minusSeconds(1));
+        last.setGroomer(paused); appointments.saveAndFlush(last);
+        Appointment outside = row("confirmed", end);
+        outside.setGroomer(paused); appointments.saveAndFlush(outside);
+        Appointment cancelled = row("cancelled", start.plusSeconds(3600));
+        cancelled.setGroomer(paused); appointments.saveAndFlush(cancelled);
+        for (int i = 1; i <= 12; i++) row("confirmed", start.plusSeconds(i * 300L));
+
+        String url = "/maintain/api/appointments";
+        MockHttpSession session = session(manager);
+        String staff = paused.getGid().toString();
+        mvc.perform(get(url).session(session).param("date", date.toString()).param("groomerId", staff)
+                .param("status", "confirmed").param("q", "bo").param("page", "0").param("size", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].aid").value(last.getAid()));
+        mvc.perform(get(url).session(session).param("date", date.toString()).param("groomerId", staff)
+                .param("status", "confirmed").param("q", "bo").param("page", "1").param("size", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].aid").value(first.getAid()));
+        mvc.perform(get(url).session(session).param("date", date.toString()).param("groomerId", staff))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(3));
+        mvc.perform(get(url).session(session).param("view", "today").param("date", date.toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data").isEmpty());
+        mvc.perform(get(url).session(session).param("groomerId", "0")).andExpect(status().isBadRequest());
+        mvc.perform(get(url).session(session).param("date", "2026-02-30")).andExpect(status().isBadRequest());
+    }
+
+    @Test void rescheduleRequiresStorePermissionAndManagerAndNotifiesCustomerOnce() throws Exception {
+        LocalDate originalDay = LocalDate.now(ApiViews.ZONE).plusDays(2);
+        OffsetDateTime start = originalDay.atTime(10, 0).atZone(ApiViews.ZONE).toOffsetDateTime();
+        Appointment appointment = row("accepted", start.toInstant());
+        appointment.setDurationMinutes(null);
+        appointment.setEditCount(1);
+        appointment = appointments.saveAndFlush(appointment);
+        String capabilities = "/maintain/api/appointments/capabilities";
+        String url = "/maintain/api/appointments/" + appointment.getAid();
+        String day = originalDay.plusDays(1).toString();
+        OffsetDateTime newTime = start.plusDays(1);
+        String version = appointment.getVersion().toString();
+        String body = json.writeValueAsString(Map.of("startTime", newTime.toString(), "version", appointment.getVersion()));
+        MockHttpSession managerSession = session(manager);
+        MockHttpSession customerSession = session(customer);
+
+        mvc.perform(get(capabilities).session(managerSession)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.managerRescheduleEnabled").value(false));
+        mvc.perform(get(url + "/reschedule-slots").session(managerSession).param("date", day).param("version", version))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(url + "/reschedule").session(managerSession).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+        ReflectionTestUtils.setField(booking, "managerRescheduleEnabled", true);
+        mvc.perform(get(capabilities).session(managerSession)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.managerRescheduleEnabled").value(true));
+        mvc.perform(get(url + "/reschedule-slots").session(customerSession).param("date", day).param("version", version))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(url + "/reschedule").session(customerSession).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+        mvc.perform(get(url + "/reschedule-slots").session(managerSession).param("date", day).param("version", version))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(19));
+        mvc.perform(post(url + "/reschedule").session(managerSession).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("confirmed"))
+                .andExpect(jsonPath("$.data.groomerId").value(groomer.getGid()));
+        mvc.perform(post(url + "/reschedule").session(managerSession).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isConflict());
+
+        Appointment saved = appointments.findById(appointment.getAid()).orElseThrow();
+        assertEquals(newTime.toInstant(), saved.getStartTime().toInstant());
+        assertEquals(newTime.plusHours(1).toInstant(), saved.getFinishTime().toInstant());
+        assertEquals(appointment.getVersion() + 1, saved.getVersion());
+        assertEquals(appointment.getTotalprice(), saved.getTotalprice());
+        assertEquals(1, saved.getEditCount());
+        var messages = notifications.findByUserIdOrderByCreatedAtDesc(customer.getUid());
+        assertEquals(1, messages.size());
+        assertTrue(messages.get(0).getMessage().contains("PP-" + appointment.getAid()));
+        var format = java.time.format.DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm");
+        assertTrue(messages.get(0).getMessage().contains(start.format(format)));
+        assertTrue(messages.get(0).getMessage().contains(newTime.format(format)));
+        mvc.perform(get("/Appointment/api/appointments").session(customerSession).param("date", day))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].aid").value(appointment.getAid()));
+    }
+
+    @Test void rescheduleSlotsAndWriteEnforceIntervalsAndLegacyBusyRows() {
+        ReflectionTestUtils.setField(booking, "managerRescheduleEnabled", true);
+        OffsetDateTime start = form(pet, bath).getStartTime();
+        Appointment original = row("pending", start.toInstant());
+        Appointment legacy = row("confirmed", start.plusHours(2).toInstant());
+        legacy.setFinishTime(null);
+        appointments.saveAndFlush(legacy);
+        List<Map<String, Object>> slots = booking.rescheduleSlots(manager, original.getAid(), start.toLocalDate(), original.getVersion());
+        assertTrue(slots.stream().anyMatch(slot -> start.plusMinutes(30).equals(slot.get("startTime"))));
+        assertTrue(slots.stream().noneMatch(slot -> start.equals(slot.get("startTime")) || start.plusHours(2).equals(slot.get("startTime"))));
+        assertEquals(409, assertThrows(ApiException.class, () -> booking.reschedule(manager, original.getAid(),
+                new AppointmentRescheduleForm(start.plusHours(2), original.getVersion()))).getStatus());
+        assertEquals(400, assertThrows(ApiException.class, () -> booking.reschedule(manager, original.getAid(),
+                new AppointmentRescheduleForm(start.withHour(17).withMinute(30), original.getVersion()))).getStatus());
+        Appointment cancelled = row("cancelled", start.plusDays(1).toInstant());
+        assertEquals(409, assertThrows(ApiException.class, () -> booking.rescheduleSlots(manager, cancelled.getAid(),
+                start.toLocalDate(), cancelled.getVersion())).getStatus());
+        groomer.setAcceptingAppointments(false);
+        groomers.saveAndFlush(groomer);
+        assertTrue(booking.rescheduleSlots(manager, original.getAid(), start.toLocalDate(), original.getVersion()).isEmpty());
+    }
+
+    @Test void rescheduleAndBookingForSamePetOnDifferentStaffHaveOneWinner() throws Exception {
+        ReflectionTestUtils.setField(booking, "managerRescheduleEnabled", true);
+        BookingForm competing = form(pet, bath);
+        Appointment original = row("pending", competing.getStartTime().minusHours(2).toInstant());
+        Groomer second = new Groomer(); second.setName("Khác"); second.setGender("Nam");
+        second.setRank(1); second.setAcceptingAppointments(true);
+        competing.setGroomerId(groomers.save(second).getGid());
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            Future<Boolean> moved = pool.submit(() -> {
+                start.await();
+                try {
+                    booking.reschedule(manager, original.getAid(), new AppointmentRescheduleForm(competing.getStartTime(), original.getVersion()));
+                    return true;
+                } catch (ApiException e) {
+                    assertEquals(409, e.getStatus());
+                    return false;
+                }
+            });
+            Future<Boolean> created = pool.submit(() -> attempt(customer, competing, start));
+            start.countDown();
+            assertNotEquals(moved.get(20, TimeUnit.SECONDS), created.get(20, TimeUnit.SECONDS));
+            assertEquals(1, appointments.findAll().stream()
+                    .filter(a -> a.getStartTime().toInstant().equals(competing.getStartTime().toInstant())).count());
+        } finally { pool.shutdownNow(); }
     }
     @Test void webJsonCsvAndRedirectContractsRemainCompatible() throws Exception {
         mvc.perform(get("/maintain/maintainGroomer").session(session(manager)))
@@ -466,6 +612,71 @@ class BookingIntegrationTest {
         mvc.perform(get("/Appointment/api/appointments?view=upcoming&page=1&size=20").session(session(customer)))
             .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(20));
         assertThrows(ApiException.class, () -> booking.list(customer, false, null, null, 0, 20, "invalid"));
+    }
+    @Test void customerDateFilterUsesShopMidnightAndFiltersBeforePaging() throws Exception {
+        LocalDate date = LocalDate.now(ApiViews.ZONE).plusDays(3);
+        Instant start = date.atStartOfDay(ApiViews.ZONE).toInstant();
+        Instant end = date.plusDays(1).atStartOfDay(ApiViews.ZONE).toInstant();
+        for (int i = 1; i <= 12; i++) row("confirmed", start.minusSeconds(i));
+        Appointment first = row("confirmed", start);
+        Appointment last = row("confirmed", end.minusSeconds(1));
+        row("confirmed", end);
+        Appointment cancelled = row("cancelled", start);
+        Appointment foreign = row("confirmed", start);
+        foreign.setUser(other); foreign.setPet(otherPet); appointments.saveAndFlush(foreign);
+
+        String url = "/Appointment/api/appointments";
+        MockHttpSession session = session(customer);
+        mvc.perform(get(url).param("date", date.toString()).param("view", "upcoming").session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].aid").value(first.getAid()))
+                .andExpect(jsonPath("$.data[1].aid").value(last.getAid()));
+        mvc.perform(get(url).param("date", date.toString()).param("status", "confirmed").param("q", "tam")
+                .param("view", "upcoming").param("page", "1").param("size", "1").session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].aid").value(last.getAid()));
+        for (String keyword : List.of("Bơ", "bo", "PP-" + cancelled.getAid())) {
+            mvc.perform(get(url).param("date", date.toString()).param("view", "history")
+                    .param("q", keyword).session(session))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(1))
+                    .andExpect(jsonPath("$.data[0].aid").value(cancelled.getAid()));
+        }
+        for (String invalid : List.of("2026-02-30", "2026-02-29", "2026-04-31", "25/12/2026", "2026-2-5")) {
+            mvc.perform(get(url).param("date", invalid).session(session)).andExpect(status().isBadRequest());
+        }
+        // Identical keywords are scoped by account, and a missing field contributes no word.
+        mvc.perform(get(url).param("date", date.toString()).param("view", "upcoming").param("q", "bo")
+                .session(session(other)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].aid").value(foreign.getAid()));
+        mvc.perform(get(url).param("date", date.toString()).param("view", "upcoming").param("q", "null")
+                .session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(0));
+        mvc.perform(get(url).param("date", date.toString()).param("view", "upcoming").param("q", "customer")
+                .session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(2));
+        mvc.perform(get("/maintain/api/appointments").param("q", "customer").session(session(manager)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(org.hamcrest.Matchers.greaterThan(0)));
+
+        // Multi-service search by secondary service name and >10-row pagination on the same date without duplicates.
+        LocalDate busyDay = date.plusDays(1);
+        BookingForm multi = form(pet, bath, nails);
+        multi.setStartTime(busyDay.atTime(9, 0).atZone(ApiViews.ZONE).toOffsetDateTime());
+        Map<String, Object> multiCreated = booking.create(customer, multi);
+        mvc.perform(get(url).param("date", busyDay.toString()).param("view", "upcoming").param("q", "cat mong")
+                .session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].aid").value(multiCreated.get("aid")));
+        Instant sameTime = busyDay.atTime(11, 0).atZone(ApiViews.ZONE).toInstant();
+        for (int i = 0; i < 11; i++) row("confirmed", sameTime);
+        List<Map<String, Object>> page0 = booking.list(customer, false, null, "tam", 0, 10, "upcoming", busyDay);
+        List<Map<String, Object>> page1 = booking.list(customer, false, null, "tam", 1, 10, "upcoming", busyDay);
+        assertEquals(10, page0.size());
+        assertEquals(3, page1.size());
+        Set<Object> uniqueIds = new HashSet<>();
+        page0.forEach(item -> uniqueIds.add(item.get("aid")));
+        page1.forEach(item -> uniqueIds.add(item.get("aid")));
+        assertEquals(13, uniqueIds.size());
     }
     @Test void expiryProcessesBoundedBatchesAndDoesNotDuplicateNotificationsAcrossBackends() throws Exception {
         Instant past = Instant.now().minusSeconds(3600);
@@ -634,6 +845,55 @@ class BookingIntegrationTest {
         Appointment row = appointments.findAll().get(0); row.setStatus("Cancelled"); appointments.saveAndFlush(row);
         assertEquals(0L, catalog.groomers(true, null).get(0).get("upcomingAppointmentCount"));
     }
+    @Test void managerGroomerScheduleMatchesCountAcrossPagesForPausedStaff() throws Exception {
+        Groomer paused = new Groomer();
+        paused.setName(groomer.getName()); paused.setGender("Nữ");
+        paused.setRank(1); paused.setAcceptingAppointments(false);
+        paused = groomers.save(paused);
+        Instant start = Instant.now().plusSeconds(172800);
+        Appointment otherStaff = row("confirmed", start);
+
+        List<Integer> expectedIds = new ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            String status = List.of("pending", "confirmed", "Accepted").get(i % 3);
+            Appointment appointment = row(status, start.plusSeconds(i / 2 * 3600L));
+            appointment.setGroomer(paused);
+            if (i == 0) appointment.setFinishTime(null);
+            expectedIds.add(appointments.saveAndFlush(appointment).getAid());
+        }
+        for (String status : List.of("cancelled", "rejected", "completed", "finished", "expired")) {
+            Appointment excluded = row(status, start);
+            excluded.setGroomer(paused);
+            appointments.saveAndFlush(excluded);
+        }
+        Appointment past = row("confirmed", Instant.now().minusSeconds(3600));
+        past.setGroomer(paused);
+        appointments.saveAndFlush(past);
+
+        String url = "/maintain/api/appointments";
+        String staffId = paused.getGid().toString();
+        MockHttpSession managerSession = session(manager);
+        mvc.perform(get("/maintain/api/groomers").session(managerSession))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.gid == " + staffId + ")].upcomingAppointmentCount", contains(expectedIds.size())));
+        mvc.perform(get(url).session(managerSession).param("view", "upcoming").param("groomerId", staffId)
+                .param("page", "0").param("size", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[*].aid", is(expectedIds.subList(0, 10))))
+                .andExpect(jsonPath("$.data[0].petName").value(pet.getName()))
+                .andExpect(jsonPath("$.data[0].finishTime").isEmpty())
+                .andExpect(jsonPath("$.data[2].status").value("confirmed"));
+        mvc.perform(get(url).session(managerSession).param("view", "upcoming").param("groomerId", staffId)
+                .param("page", "1").param("size", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[*].aid", is(expectedIds.subList(10, 12))));
+        mvc.perform(get(url).session(managerSession).param("view", "upcoming").param("groomerId", groomer.getGid().toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[*].aid", contains(otherStaff.getAid())));
+        mvc.perform(get(url).session(session(customer)).param("view", "upcoming").param("groomerId", staffId))
+                .andExpect(status().isForbidden());
+        mvc.perform(get(url).param("view", "upcoming").param("groomerId", staffId))
+                .andExpect(status().isUnauthorized());
+    }
     @Test void multiServiceBookingAndSnapshotArePersistent() {
         Map<String,Object> created = booking.create(customer, form(pet, bath, nails));
         assertEquals(230000.0, created.get("totalPrice")); assertEquals(90, created.get("durationMinutes"));
@@ -732,6 +992,87 @@ class BookingIntegrationTest {
         assertTrue(reports.csv("all", null, null).contains("completed")); assertTrue(reports.csv("all", null, null).contains("Tắm"));
         assertEquals("completed", booking.detail(customer, row.getAid()).get("status"));
     }
+
+    @Test void reportAndCsvShareDateBoundsAndCountDistinctCompletedCustomers() throws Exception {
+        LocalDate from = LocalDate.of(2026, 12, 10);
+        LocalDate to = from.plusDays(2);
+        Instant start = from.atStartOfDay(ApiViews.ZONE).toInstant();
+        Instant end = to.plusDays(1).atStartOfDay(ApiViews.ZONE).toInstant();
+        Pet thirdPet = pet(users.save(new User("third", "password", 0)), "Mun");
+        Pet fourthPet = pet(users.save(new User("fourth", "password", 0)), "Đốm");
+
+        Appointment atStart = row(pet, bath, "completed", start, 230000);
+        AppointmentItem bathItem = new AppointmentItem();
+        bathItem.setServiceName("Tắm");
+        AppointmentItem nailsItem = new AppointmentItem();
+        nailsItem.setServiceName("Cắt móng");
+        atStart.setItems(new ArrayList<>(List.of(bathItem, nailsItem)));
+        appointments.saveAndFlush(atStart);
+        Appointment beforeEnd = row(pet(customer, "Đào"), bath, "Finished", end.minusSeconds(60), 180000);
+        row(otherPet, nails, "completed", end.minusSeconds(7200), 70000);
+        row(thirdPet, bath, "Accepted", end.minusSeconds(14400), 180000);
+        row(fourthPet, nails, "cancelled", end.minusSeconds(21600), 70000);
+        Appointment atEnd = row(thirdPet, bath, "completed", end, 180000);
+
+        MockHttpSession managerSession = session(manager);
+        String reportUrl = "/maintain/api/reports";
+        String csvUrl = "/maintain/api/reports.csv";
+        mvc.perform(get(reportUrl).session(managerSession).param("summary", "true")
+                .param("from", from.toString()).param("to", to.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.appointments").doesNotExist())
+                .andExpect(jsonPath("$.data.uniqueCustomerCount").value(2))
+                .andExpect(jsonPath("$.data.totalAppointments").value(5))
+                .andExpect(jsonPath("$.data.statusCounts.completed").value(3))
+                .andExpect(jsonPath("$.data.statusCounts.confirmed").value(1))
+                .andExpect(jsonPath("$.data.revenue").value(480000))
+                .andExpect(jsonPath("$.data.daily[0].date").value(from.toString()))
+                .andExpect(jsonPath("$.data.daily[0].revenue").value(230000))
+                .andExpect(jsonPath("$.data.daily[1].date").value(to.toString()))
+                .andExpect(jsonPath("$.data.daily[1].revenue").value(250000))
+                .andExpect(jsonPath("$.data.serviceCounts['Tắm']").value(3))
+                .andExpect(jsonPath("$.data.serviceCounts['Cắt móng']").value(2));
+        mvc.perform(get(reportUrl).session(managerSession).param("from", to.toString()).param("to", to.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.uniqueCustomerCount").value(2))
+                .andExpect(jsonPath("$.data.appointments.length()").value(4));
+
+        String csv = mvc.perform(get(csvUrl).session(managerSession).param("from", from.toString())
+                .param("to", to.toString())).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertEquals(6, csv.lines().count());
+        assertTrue(csv.contains("\"PP-" + atStart.getAid() + "\",\"" + from + "\",\"00:00\""));
+        assertTrue(csv.contains("\"PP-" + beforeEnd.getAid() + "\",\"" + to + "\",\"23:59\""));
+        assertFalse(csv.contains("\"PP-" + atEnd.getAid() + "\""));
+
+        String emptyDay = from.plusDays(1).toString();
+        mvc.perform(get(reportUrl).session(managerSession).param("summary", "true")
+                .param("from", emptyDay).param("to", emptyDay))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.uniqueCustomerCount").value(0))
+                .andExpect(jsonPath("$.data.revenue").value(0))
+                .andExpect(jsonPath("$.data.daily").isEmpty());
+        String emptyCsv = mvc.perform(get(csvUrl).session(managerSession).param("from", emptyDay).param("to", emptyDay))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertEquals(1, emptyCsv.lines().count());
+    }
+
+    @Test void reportEndpointsRejectInvalidRangesAndNonManagers() throws Exception {
+        MockHttpSession managerSession = session(manager);
+        MockHttpSession groomerSession = session(users.save(new User("staff", "password", 2)));
+        for (String url : List.of("/maintain/api/reports", "/maintain/api/reports.csv")) {
+            mvc.perform(get(url).session(managerSession).param("from", "2026-02-30").param("to", "2026-03-03"))
+                    .andExpect(status().isBadRequest());
+            mvc.perform(get(url).session(managerSession).param("from", "2026-12-10"))
+                    .andExpect(status().isBadRequest());
+            mvc.perform(get(url).session(managerSession).param("from", "2026-12-12").param("to", "2026-12-10"))
+                    .andExpect(status().isBadRequest());
+            mvc.perform(get(url).session(managerSession).param("from", "").param("to", ""))
+                    .andExpect(status().isBadRequest());
+            mvc.perform(get(url).session(session(customer))).andExpect(status().isForbidden());
+            mvc.perform(get(url).session(groomerSession)).andExpect(status().isForbidden());
+        }
+    }
+
     @Test void migrationHashesOnceAndDoesNotCreateFirebasePasswords() {
         other.setFirebaseUid("test-link"); other.setPassword("!FIREBASE_ONLY!"); users.saveAndFlush(other);
         migration.run(null);
@@ -942,9 +1283,11 @@ class BookingIntegrationTest {
         assertEquals("Nữ", groomers.findById(groomer.getGid()).orElseThrow().getGender());
     }
 
-    @Test void honeyDashboardCountsVisiblePetsIncludingLegacyNullFlags() throws Exception {
+    @Test void dashboardWithFirebaseDisabledCountsOnlyActiveStandalonePets() throws Exception {
         Pet legacy = pet(customer, "Bé cũ"); legacy.setDeleted(null); pets.save(legacy);
         Pet deleted = pet(customer, "Đã xóa"); deleted.setDeleted(true); pets.save(deleted);
+        Pet placeholder = pet(customer, "Thiếu loài"); placeholder.setType(""); pets.save(placeholder);
+        Pet linked = pet(customer, "Bản liên kết"); linked.setFirebaseKey("alice/-pet"); pets.save(linked);
         mvc.perform(get("/maintain/api/dashboard").param("period", "all").session(session(manager)))
             .andExpect(status().isOk()).andExpect(jsonPath("$.data.petCount").value(3));
     }

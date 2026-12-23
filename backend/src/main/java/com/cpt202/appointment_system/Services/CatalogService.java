@@ -23,8 +23,6 @@ public class CatalogService {
     public CatalogService(ServiceTypeRepo services, GroomerRepo groomers, PetRepo pets, UserRepo users, AppointmentRepo appointments, EntityManager entities) {
         this.services = services; this.groomers = groomers; this.pets = pets; this.users = users; this.appointments = appointments; this.entities = entities;
     }
-    public long petCount() { return pets.countByDeletedFalseOrDeletedIsNull(); }
-
     public List<ServiceType> services(boolean manager, String query) {
         String q = com.cpt202.appointment_system.Utils.TextUtil.search(query);
         return services.findAll().stream().filter(s -> manager || !Boolean.FALSE.equals(s.getActive()))
@@ -139,15 +137,24 @@ public class CatalogService {
         groomers.lockSchedule();
         Pet p = id == null ? new Pet() : ownedPet(user, id);
         require(user.getFirebaseUid() == null && p.getFirebaseKey() == null, "Hồ sơ liên kết phải được sửa tại Firebase.");
+        validatePet(input);
+        applyPetFields(p, input);
+        p.setUser(user);
+        p.setImageURL(image(input.getImageURL()));
+        p.setDeleted(false);
+        return ApiViews.pet(pets.save(p));
+    }
+    static void validatePet(Pet input) {
         require(input.getName() != null && !input.getName().isBlank() && input.getName().length() <= 40, "Tên thú cưng từ 1 đến 40 ký tự.");
         require(Set.of("Dog", "Cat", "Other", "Chó", "Mèo", "Khác").contains(Objects.toString(input.getType(), "")), "Loài không hợp lệ.");
         require(Set.of("Small", "Medium", "Large", "Nhỏ", "Vừa", "Lớn").contains(Objects.toString(input.getSize(), "")), "Kích cỡ không hợp lệ.");
         require(input.getAge() != null && input.getAge() >= 0 && input.getAge() <= 30, "Tuổi từ 0 đến 30.");
         require(input.getBreed() == null || input.getBreed().length() <= 40, "Giống tối đa 40 ký tự.");
         require(input.getNotes() == null || input.getNotes().length() <= 300, "Ghi chú tối đa 300 ký tự.");
-        p.setUser(user); p.setName(input.getName().trim()); p.setType(input.getType()); p.setSize(input.getSize());
+    }
+    static void applyPetFields(Pet p, Pet input) {
+        p.setName(input.getName().trim()); p.setType(input.getType()); p.setSize(input.getSize());
         p.setAge(input.getAge()); p.setBreed(input.getBreed()); p.setGender(input.getGender()); p.setNotes(input.getNotes());
-        p.setImageURL(image(input.getImageURL())); p.setDeleted(false); return ApiViews.pet(pets.save(p));
     }
     @Transactional
     public void deletePet(User user, Integer id) {
@@ -163,14 +170,14 @@ public class CatalogService {
     }
     @Transactional
     public Map<String, Object> profile(User user, User input) {
-        User u = users.findByUid(user.getUid());
+        User u = users.lockByUid(user.getUid()).orElseThrow(() -> new ApiException(404, "Không tìm thấy khách hàng."));
         require(input.getName() != null && !input.getName().isBlank() && input.getName().length() <= 60, "Họ tên từ 1 đến 60 ký tự.");
         require(input.getPhoneNumber() != null && input.getPhoneNumber().matches("[+0-9() .-]{7,20}"), "Số điện thoại không hợp lệ.");
         require(input.getAddress() == null || input.getAddress().length() <= 160, "Địa chỉ tối đa 160 ký tự.");
         u.setName(input.getName().trim()); u.setAddress(input.getAddress()); u.setPhoneNumber(input.getPhoneNumber());
         if (input.getImageURL() != null) u.setImageURL(image(input.getImageURL())); return ApiViews.user(u);
     }
-    private String image(String value) {
+    static String image(String value) {
         if (value == null || value.isBlank()) return null;
         require(value == null || value.length() <= 255 && (value.startsWith("/uploads/") || value.startsWith("/assets/") || value.startsWith("https://")), "Ảnh phải là URL đã upload hoặc HTTPS.");
         return value;

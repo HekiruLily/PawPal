@@ -20,6 +20,17 @@ public interface UserRepo extends JpaRepository<User, Integer> {
     @Query("select u from User u where u.uid = ?1")
     java.util.Optional<User> lockByUid(Integer id);
 
+    @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.firebaseUid = ?1")
+    Optional<User> lockByFirebaseUid(String uid);
+
+    Optional<User> findByCustomerCreationKey(String key);
+    Optional<User> findByContactEmail(String email);
+    List<User> findByTypeAndArchivedAtIsNull(Integer type);
+    List<User> findByTypeAndArchivedAtIsNotNull(Integer type);
+
+    @Query("select u.uid from User u where u.customerProjectionPending = true and u.type = 0")
+    List<Integer> findPendingCustomerProjections(org.springframework.data.domain.Pageable page);
 
     @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.username = ?1")

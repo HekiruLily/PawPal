@@ -67,11 +67,13 @@ export function useAppointmentPreview(manager: boolean) {
 export function useAppointments(manager = false, filters?: AppointmentFilters) {
   const { user } = useAuth();
   const key = JSON.stringify(filters || null);
-  const scope = `${user?.uid}:${manager}:${key}`;
+  const account = `${user?.uid}:${manager}`;
+  const scope = `${account}:${key}`;
   const options = useRef(filters);
   options.current = filters;
   const lifecycle = useRef({
     active: false,
+    account: '',
     generation: 0,
     scope: '',
     page: 0,
@@ -152,12 +154,15 @@ export function useAppointments(manager = false, filters?: AppointmentFilters) {
   useFocusEffect(
     useCallback(() => {
       const live = lifecycle.current;
+      const changedAccount = live.account !== account;
       live.active = true;
+      live.account = account;
       live.scope = scope;
       live.page = 0;
       live.loadingMore = false;
-      running.current = new Set();
-      setPending(new Set());
+      // Keep in-flight actions when only the filters change. Reset them when the account changes.
+      if (changedAccount) running.current = new Set();
+      setPending(new Set(running.current));
       setActionError('');
       load();
       return () => {
@@ -165,7 +170,7 @@ export function useAppointments(manager = false, filters?: AppointmentFilters) {
         live.generation++;
         live.loadingMore = false;
       };
-    }, [scope, load]),
+    }, [account, scope, load]),
   );
   async function change(item: Appointment, task: () => Promise<Appointment>) {
     const live = lifecycle.current;
@@ -179,9 +184,11 @@ export function useAppointments(manager = false, filters?: AppointmentFilters) {
     try {
       const updated = await task();
       if (!current()) return false;
-      if (!updated || updated.aid !== item.aid) {
+      // The filters changed while the action was running: reload the new list.
+      const sameScope = live.scope === scope;
+      if (!sameScope || !updated || updated.aid !== item.aid) {
         await load();
-        return true;
+        return sameScope;
       }
       // Ignore list requests started before this commit. Only use server-confirmed fields.
       const refreshing = live.loadingMore;

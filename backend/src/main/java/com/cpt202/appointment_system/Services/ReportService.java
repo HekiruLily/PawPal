@@ -1,5 +1,6 @@
 package com.cpt202.appointment_system.Services;
 
+import java.sql.Timestamp;
 import java.time.*;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -15,7 +16,6 @@ public class ReportService {
     private final AppointmentRepo appointments;
     public ReportService(AppointmentRepo appointments) { this.appointments = appointments; }
     @org.springframework.beans.factory.annotation.Autowired private com.cpt202.appointment_system.Repositories.UserRepo users;
-    @org.springframework.beans.factory.annotation.Autowired private CatalogService catalog;
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.SUPPORTS, readOnly = true)
     public Map<String, Object> dashboardSummary(String period) {
         return report(period, null, null, true, true);
@@ -30,39 +30,42 @@ public class ReportService {
     public Map<String, Object> dashboard(String period, boolean summary) {
         Map<String, Object> result = report(period, null, null, summary);
         result.put("customerCount", users.countByType(0));
-        result.put("petCount", catalog.petCount());
-        result.put("pendingAppointments", appointments.countCurrent("pending", java.sql.Timestamp.from(Instant.now())));
+        result.put("pendingAppointments", appointments.countCurrent("pending", Timestamp.from(Instant.now())));
         return result;
     }
     public List<Appointment> rows(String period, LocalDate from, LocalDate to) {
-        LocalDate today = LocalDate.now(ApiViews.ZONE);
+        return rows(resolveWindow(period, from, to, Instant.now()));
+    }
+
+    private record ReportWindow(Timestamp start, Timestamp end) {}
+
+    private static ReportWindow resolveWindow(String period, LocalDate from, LocalDate to, Instant now) {
         if (from == null && to == null) {
-            ApiException.require(Set.of("7", "30", "all").contains(period), "Kỳ báo cáo là 7, 30 hoặc all.");
-            if (!"all".equals(period)) { to = today; from = today.minusDays(Integer.parseInt(period) - 1L); }
+            if ("all".equals(period)) return new ReportWindow(null, null);
+            ApiException.require("7".equals(period) || "30".equals(period), "Kỳ báo cáo là 7, 30 hoặc all.");
+            to = now.atZone(ApiViews.ZONE).toLocalDate();
+            from = to.minusDays(Integer.parseInt(period) - 1L);
         }
-        ApiException.require(from == null && to == null || from != null && to != null && !from.isAfter(to), "Khoảng ngày không hợp lệ.");
-        final LocalDate start = from, end = to;
-        return (start == null ? appointments.findAll() : appointments.findByStartTimeGreaterThanEqualAndStartTimeLessThan(
-                java.sql.Timestamp.from(start.atStartOfDay(ApiViews.ZONE).toInstant()),
-                java.sql.Timestamp.from(end.plusDays(1).atStartOfDay(ApiViews.ZONE).toInstant()))).stream().filter(a -> {
-            LocalDate date = a.getStartTime().toInstant().atZone(ApiViews.ZONE).toLocalDate();
-            return start == null || !date.isBefore(start) && !date.isAfter(end);
-        }).sorted(Comparator.comparing(Appointment::getStartTime)).collect(Collectors.toList());
+        ApiException.require(from != null && to != null && !from.isAfter(to), "Khoảng ngày không hợp lệ.");
+        return new ReportWindow(
+                Timestamp.from(from.atStartOfDay(ApiViews.ZONE).toInstant()),
+                Timestamp.from(to.plusDays(1).atStartOfDay(ApiViews.ZONE).toInstant()));
+    }
+
+    private List<Appointment> rows(ReportWindow window) {
+        List<Appointment> rows = window.start() == null ? appointments.findAll()
+                : appointments.findByStartTimeGreaterThanEqualAndStartTimeLessThan(window.start(), window.end());
+        return rows.stream().sorted(Comparator.comparing(Appointment::getStartTime).thenComparing(Appointment::getAid))
+                .collect(Collectors.toList());
     }
     public Map<String, Object> report(String period, LocalDate from, LocalDate to) { return report(period, from, to, false); }
     public Map<String, Object> report(String period, LocalDate from, LocalDate to, boolean summary) {
         return report(period, from, to, summary, false);
     }
     private Map<String, Object> report(String period, LocalDate from, LocalDate to, boolean summary, boolean dashboard) {
-        LocalDate today = LocalDate.now(ApiViews.ZONE);
-        if (from == null && to == null) {
-            ApiException.require(Set.of("7", "30", "all").contains(period), "Kỳ báo cáo là 7, 30 hoặc all.");
-            if (!"all".equals(period)) { to = today; from = today.minusDays(Integer.parseInt(period) - 1L); }
-        }
-        ApiException.require(from == null && to == null || from != null && to != null && !from.isAfter(to), "Khoảng ngày không hợp lệ.");
-        java.sql.Timestamp start = from == null ? null : java.sql.Timestamp.from(from.atStartOfDay(ApiViews.ZONE).toInstant());
-        java.sql.Timestamp end = to == null ? null : java.sql.Timestamp.from(to.plusDays(1).atStartOfDay(ApiViews.ZONE).toInstant());
-        java.sql.Timestamp now = java.sql.Timestamp.from(Instant.now());
+        Instant instant = Instant.now();
+        ReportWindow window = resolveWindow(period, from, to, instant);
+        Timestamp start = window.start(), end = window.end(), now = Timestamp.from(instant);
         Map<String, Long> counts = new LinkedHashMap<>();
         for (String status : List.of("pending", "confirmed", "completed", "cancelled", "rejected", "expired")) counts.put(status, 0L);
         Map<LocalDate, Map<String, Object>> daily = new TreeMap<>(); long revenue = 0, total = 0, collected = 0;
@@ -72,7 +75,6 @@ public class ReportService {
             int kind = ((Number)row[5]).intValue();
             if (kind == 2) {
                 out.put("customerCount", ((Number)row[2]).longValue());
-                out.put("petCount", ((Number)row[3]).longValue());
                 out.put("pendingAppointments", ((Number)row[4]).longValue());
                 continue;
             }
@@ -90,7 +92,8 @@ public class ReportService {
         }
         out.put("totalAppointments", total); out.put("revenue", revenue); out.put("collected", collected);
         out.put("statusCounts", counts); out.put("serviceCounts", services); out.put("daily", daily.values());
-        if (!summary) out.put("appointments", rows(period, from, to).stream().map(ApiViews::appointment).collect(Collectors.toList()));
+        out.put("uniqueCustomerCount", appointments.reportUniqueCustomerCount(start, end, now));
+        if (!summary) out.put("appointments", rows(window).stream().map(ApiViews::appointment).collect(Collectors.toList()));
         return out;
     }
     public String csv(String period, LocalDate from, LocalDate to) {

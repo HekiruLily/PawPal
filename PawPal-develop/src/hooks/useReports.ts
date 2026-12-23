@@ -1,22 +1,25 @@
 import { useCallback, useRef, useState } from 'react';
 import { Share } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { managerApi, ReportPeriod } from '../api/managerApi';
+import { managerApi, reportFilterQuery } from '../api/managerApi';
+import type { ReportFilter } from '../api/managerApi';
 import { PREVIEW_FRESH_MS, useApiData } from './useApiData';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { errorMessage } from '../utils/errors';
 
-export function useReports(period: ReportPeriod = '7') {
+export function useReports(filter: ReportFilter = '7') {
   const [preview, setPreview] = useState(false);
+  const filterKey = reportFilterQuery(filter);
   const result = useApiData(
-    () => managerApi.getReportSummary(period),
-    period,
+    () => managerApi.getReportSummary(filter),
+    filterKey,
     null,
-    PREVIEW_FRESH_MS,
+    // Only the preset periods are reused. Custom date ranges are always fetched again.
+    typeof filter === 'string' ? PREVIEW_FRESH_MS : 0,
   );
   const { user } = useAuth();
-  const csvScope = `${user?.uid}:${user?.role}:${period}`;
+  const csvScope = `${user?.uid}:${user?.role}:${filterKey}`;
   const current = useRef({
     scope: csvScope,
     generation: 0,
@@ -51,7 +54,7 @@ export function useReports(period: ReportPeriod = '7') {
     const scope = csvScope;
     setExporting(true);
     try {
-      const value = await managerApi.getReportCsv(period);
+      const value = await managerApi.getReportCsv(filter);
       if (
         !request.active ||
         request.scope !== scope ||
@@ -79,5 +82,12 @@ export function useReports(period: ReportPeriod = '7') {
       }
     }
   }
-  return { ...result, csv, preview, setPreview, exporting, exportCsv };
+  return {
+    ...result,
+    csv,
+    preview: preview && exported.scope === csvScope,
+    setPreview,
+    exporting,
+    exportCsv,
+  };
 }

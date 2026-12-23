@@ -14,6 +14,8 @@ import { TopBar } from '../components/TopBar';
 import { ChipFilterBar } from '../components/ChipFilterBar';
 import { AppointmentCard } from '../components/AppointmentCard';
 import { AppointmentDetails } from '../components/AppointmentDetails';
+import { AppointmentDateFilter } from '../components/AppointmentDateFilter';
+import { SearchBar } from '../components/SearchBar';
 import { DataState } from '../components/DataState';
 import { EmptyState } from '../components/EmptyState';
 import { ActionButton } from '../components/ActionButton';
@@ -26,13 +28,37 @@ export function AppointmentListScreen({
 }: CustomerScreenProps<'Appointments'>) {
   const [tab, setTab] = useState('Sắp tới');
   const [filter, setFilter] = useState('Tất cả');
+  const [query, setQuery] = useState('');
+  const [keyword, setKeyword] = useState('');
+  const [date, setDate] = useState('');
   const [detail, setDetail] = useState<Appointment | null>(null);
+  const trimmed = query.trim();
+  useEffect(() => {
+    if (!trimmed) return;
+    const timer = setTimeout(() => setKeyword(trimmed), 350);
+    return () => clearTimeout(timer);
+  }, [trimmed]);
+  function changeQuery(value: string) {
+    setQuery(value);
+    if (!value.trim()) setKeyword('');
+  }
+  function clearFilters() {
+    changeQuery('');
+    setDate('');
+    setFilter('Tất cả');
+  }
+  const filtered = !!(keyword || date || filter !== 'Tất cả');
+  useEffect(() => {
+    setDetail(null);
+  }, [tab, filter, keyword, date]);
   const data = useAppointments(false, {
     view: tab === 'Sắp tới' ? 'upcoming' : 'history',
     status: Object.entries(statusLabels).find(
       ([, label]) => label === filter,
     )?.[0] as Appointment['status'] | undefined,
     size: 10,
+    q: keyword || undefined,
+    date: date || undefined,
   });
   useEffect(() => {
     if (route.params?.history !== undefined) {
@@ -57,8 +83,8 @@ export function AppointmentListScreen({
     })
     .sort((a, b) =>
       tab === 'Sắp tới'
-        ? Date.parse(a.startTime) - Date.parse(b.startTime)
-        : Date.parse(b.startTime) - Date.parse(a.startTime),
+        ? Date.parse(a.startTime) - Date.parse(b.startTime) || a.aid - b.aid
+        : Date.parse(b.startTime) - Date.parse(a.startTime) || b.aid - a.aid,
     );
   function cancel(item: Appointment) {
     Alert.alert(
@@ -84,6 +110,7 @@ export function AppointmentListScreen({
       <TopBar title="Lịch hẹn" />
       <FlatList
         data={rows}
+        keyboardShouldPersistTaps="handled"
         keyExtractor={item => String(item.aid)}
         contentContainerStyle={ui.content}
         refreshing={data.loading}
@@ -114,6 +141,16 @@ export function AppointmentListScreen({
                 setFilter('Tất cả');
               }}
             />
+            <SearchBar
+              inset={false}
+              placeholder="Tìm mã lịch, thú cưng hoặc dịch vụ"
+              value={query}
+              onChangeText={changeQuery}
+              onSubmitEditing={() => {
+                if (trimmed !== keyword) setKeyword(trimmed);
+              }}
+            />
+            <AppointmentDateFilter date={date} onChange={setDate} />
             <ChipFilterBar
               label="Trạng thái lịch hẹn"
               inset={false}
@@ -134,7 +171,19 @@ export function AppointmentListScreen({
           </View>
         }
         ListEmptyComponent={
-          !data.loading && !data.error ? (
+          data.loading || data.error ? null : filtered ? (
+            <View style={ui.stack}>
+              <EmptyState
+                title="Không tìm thấy lịch hẹn phù hợp"
+                message="Thử đổi từ khóa, ngày hẹn hoặc trạng thái."
+              />
+              <ActionButton
+                title="Xóa bộ lọc"
+                variant="secondary"
+                onPress={clearFilters}
+              />
+            </View>
+          ) : (
             <EmptyState
               title="Chưa có lịch hẹn"
               message={
@@ -143,7 +192,7 @@ export function AppointmentListScreen({
                   : 'Các lịch đã kết thúc sẽ được lưu tại đây.'
               }
             />
-          ) : null
+          )
         }
         renderItem={({ item }) => (
           <AppointmentCard item={item} onDetail={() => setDetail(item)}>

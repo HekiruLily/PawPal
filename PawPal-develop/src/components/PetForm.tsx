@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import type { Pet, PetDraft } from '../api/petApi';
+import type { PetDraft } from '../api/petApi';
 import { validatePet, FieldErrors } from '../utils/validators';
 import { ui } from '../theme';
 import { FormField } from './FormField';
@@ -16,8 +16,10 @@ export function PetForm({
   onChooseImage,
   onSubmit,
   onCancel,
+  allowExistingImage = false,
+  submitDisabled = false,
 }: {
-  pet?: Pet;
+  pet?: Omit<PetDraft, 'age'> & { age: number | null };
   busy: boolean;
   error: string;
   uploading: boolean;
@@ -25,10 +27,12 @@ export function PetForm({
   onChooseImage: () => Promise<string | undefined>;
   onSubmit: (draft: PetDraft) => void;
   onCancel?: () => void;
+  allowExistingImage?: boolean;
+  submitDisabled?: boolean;
 }) {
   const [draft, setDraft] = useState<PetDraft>(
     pet
-      ? { ...pet, age: String(pet.age) }
+      ? { ...pet, age: pet.age === null ? '' : String(pet.age) }
       : {
           name: '',
           species: 'Chó',
@@ -40,6 +44,7 @@ export function PetForm({
           imageURL: '',
         },
   );
+  const initialImage = useRef(pet?.imageURL ?? '');
   const [errors, setErrors] = useState<FieldErrors>({});
   const [showPhoto, setShowPhoto] = useState(!!pet?.imageURL);
   function change(key: keyof PetDraft, value: string) {
@@ -53,7 +58,12 @@ export function PetForm({
     }
   }
   function submit() {
-    const next = validatePet(draft);
+    if (submitDisabled || busy || uploading) return;
+    const imageChanged = draft.imageURL !== initialImage.current;
+    const next = validatePet({
+      ...draft,
+      imageURL: allowExistingImage && !imageChanged ? '' : draft.imageURL,
+    });
     setErrors(next);
     if (!Object.keys(next).length) {
       onSubmit(draft);
@@ -171,7 +181,7 @@ export function PetForm({
           title={pet ? 'Lưu' : 'Thêm'}
           onPress={submit}
           loading={busy}
-          disabled={uploading}
+          disabled={uploading || submitDisabled}
           style={ui.grow}
         />
       </View>

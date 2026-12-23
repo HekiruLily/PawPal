@@ -1,6 +1,7 @@
 package com.cpt202.appointment_system.Services;
 
 import java.time.Instant;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -10,13 +11,21 @@ import com.cpt202.appointment_system.Repositories.NotificationRepo;
 
 @Service
 public class NotificationService {
+    private static final DateTimeFormatter SHOP_TIME = DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm").withZone(ApiViews.ZONE);
     private final NotificationRepo notifications;
     public NotificationService(NotificationRepo notifications) { this.notifications = notifications; }
     public void changed(Appointment a) {
+        save(a, "Lịch " + (a.getReference() == null ? a.getAid() : a.getReference()) + ": " + AppointmentStatus.current(a));
+    }
+    public void rescheduled(Appointment a, Instant previous) {
+        save(a, "Lịch " + ApiViews.appointmentReference(a) + " đã dời từ " + SHOP_TIME.format(previous)
+                + " sang " + SHOP_TIME.format(a.getStartTime().toInstant()) + " (giờ cửa hàng).");
+    }
+    private void save(Appointment a, String message) {
         Notification n = new Notification();
         n.setUserId(a.getUser().getUid()); n.setAppointmentId(a.getAid());
         n.setStatus(AppointmentStatus.current(a));
-        n.setMessage("Lịch " + (a.getReference() == null ? a.getAid() : a.getReference()) + ": " + n.getStatus());
+        n.setMessage(message);
         n.setCreatedAt(Instant.now()); notifications.save(n);
     }
     public List<Notification> list(User user) { return notifications.findByUserIdOrderByCreatedAtDesc(user.getUid()); }

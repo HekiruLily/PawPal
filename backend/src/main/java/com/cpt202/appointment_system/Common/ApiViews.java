@@ -26,9 +26,12 @@ public final class ApiViews {
         m.put("size", p.getSize()); m.put("gender", p.getGender()); m.put("notes", p.getNotes());
         m.put("imageURL", p.getImageURL()); return m;
     }
+    public static String appointmentReference(Appointment a) {
+        return a.getReference() == null ? "PP-" + a.getAid() : a.getReference();
+    }
     public static Map<String, Object> appointment(Appointment a) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("aid", a.getAid()); m.put("reference", a.getReference() == null ? "PP-" + a.getAid() : a.getReference());
+        m.put("aid", a.getAid()); m.put("reference", appointmentReference(a));
         m.put("updatedAt", a.getUpdatedAt() == null ? (a.getCreateTime() == null ? null : a.getCreateTime().toInstant().toString()) : a.getUpdatedAt().toString());
         m.put("version", a.getVersion()); m.put("userId", a.getUser().getUid());
         m.put("customerName", a.getUser().getName() == null ? a.getUser().getUsername() : a.getUser().getName());

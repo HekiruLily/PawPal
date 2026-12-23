@@ -69,6 +69,17 @@ public interface AppointmentRepo extends JpaRepository<Appointment, Integer> {
     @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query(BUSY_SCHEDULE)
     List<com.cpt202.appointment_system.Models.ScheduleEntry> lockScheduleEntries(@Param("start") Timestamp start, @Param("end") Timestamp end, @Param("now") Timestamp now);
+
+    @Query("select a.groomer.gid from Appointment a where a.aid = :aid")
+    java.util.Optional<Integer> findAssignedGroomerId(@Param("aid") Integer aid);
+
+    @Query("select a.user.uid from Appointment a where a.aid = :aid")
+    java.util.Optional<Integer> findOwnerUid(@Param("aid") Integer aid);
+
+    @Query("select a from Appointment a where a.aid <> :aid and (a.groomer.gid = :groomer or a.pet.pid = :pet) "
+            + "and a.startTime >= :dayStart and a.startTime < :end and (a.finishTime is null or a.finishTime <= a.startTime) and " + BUSY_STATUS)
+    List<Appointment> findUnfinishedIntervals(@Param("aid") Integer aid, @Param("groomer") Integer groomer,
+            @Param("pet") Integer pet, @Param("dayStart") Timestamp dayStart, @Param("end") Timestamp end, @Param("now") Timestamp now);
     @Override
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"user", "pet", "groomer", "serviceType"})
     List<Appointment> findAll();
@@ -86,11 +97,11 @@ public interface AppointmentRepo extends JpaRepository<Appointment, Integer> {
     @Query("select a.firebaseLockKey, a.status, a.startTime from Appointment a where a.firebaseLockKey in :paths")
     List<Object[]> bookingGuards(@Param("paths") List<String> paths);
     // Fetch items only for the first upcoming appointment, without paginating a collection join.
-    String UPCOMING = "x.user.uid=:owner and x.startTime>:now and lower(coalesce(x.status,'pending')) in ('pending','confirmed','accepted')";
+    String NEXT_UPCOMING = "x.user.uid=:owner and x.startTime>:now and lower(coalesce(x.status,'pending')) in ('pending','confirmed','accepted')";
     @Query("select distinct a from Appointment a left join fetch a.pet left join fetch a.user "
             + "left join fetch a.groomer left join fetch a.serviceType left join fetch a.items "
             + "where a.user.uid=:owner and a.startTime>:now and lower(coalesce(a.status,'pending')) in ('pending','confirmed','accepted') "
-            + "and not exists (select x.aid from Appointment x where " + UPCOMING
+            + "and not exists (select x.aid from Appointment x where " + NEXT_UPCOMING
             + " and (x.startTime<a.startTime or (x.startTime=a.startTime and x.aid<a.aid)))")
     List<Appointment> nextForCustomer(@Param("owner") Integer owner, @Param("now") Timestamp now);
 
@@ -98,14 +109,21 @@ public interface AppointmentRepo extends JpaRepository<Appointment, Integer> {
             + "when lower(a.status) = 'finished' then 'completed' "
             + "when lower(coalesce(a.status, 'pending')) = 'pending' and a.startTime <= :now then 'expired' "
             + "else lower(coalesce(a.status, 'pending')) end";
+    String UPCOMING = "a.startTime > :now and (" + CURRENT_STATUS + ") in ('pending','confirmed')";
+    @Query("select count(a) from Appointment a where a.user.uid = :uid and (" + CURRENT_STATUS
+            + ") in ('pending','confirmed') and (a.startTime > :now or a.finishTime > :now)")
+    long countOpenForCustomer(@Param("uid") Integer uid, @Param("now") Timestamp now);
+
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"user", "pet", "groomer", "serviceType"})
+    org.springframework.data.domain.Slice<Appointment> findByUserUid(Integer uid, org.springframework.data.domain.Pageable page);
+
     @Query("select a from Appointment a where (:owner is null or a.user.uid = :owner) and (:status is null or " + CURRENT_STATUS + " = :status)")
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"user", "pet", "groomer", "serviceType"})
     List<Appointment> findVisible(@Param("owner") Integer owner, @Param("status") String status, @Param("now") Timestamp now,
             org.springframework.data.domain.Pageable pageable);
     @Query("select count(a) from Appointment a where " + CURRENT_STATUS + " = :status")
     long countCurrent(@Param("status") String status, @Param("now") Timestamp now);
-    @Query("select a.groomer.gid, count(a) from Appointment a where a.startTime > :now "
-            + "and lower(a.status) in ('pending','confirmed','accepted') group by a.groomer.gid")
+    @Query("select a.groomer.gid, count(a) from Appointment a where " + UPCOMING + " group by a.groomer.gid")
     List<Object[]> countUpcomingByGroomer(@Param("now") Timestamp now);
     String SQL_STATUS = "case when lower(coalesce(a.status, 'pending')) = 'accepted' then 'confirmed' "
             + "when lower(a.status) = 'finished' then 'completed' "
@@ -113,14 +131,18 @@ public interface AppointmentRepo extends JpaRepository<Appointment, Integer> {
             + "else lower(coalesce(a.status, 'pending')) end";
     String SQL_PERIOD = " (:fromTime is null or a.start_time >= :fromTime) and (:toTime is null or a.start_time < :toTime) ";
     @Query("select a from Appointment a where (:owner is null or a.user.uid = :owner) and (:status is null or " + CURRENT_STATUS + " = :status) "
-            + "and (:view = 'all' or (:view = 'upcoming' and a.startTime > :now and (" + CURRENT_STATUS + ") in ('pending','confirmed')) "
+            + "and (:dayStart is null or (a.startTime >= :dayStart and a.startTime < :dayEnd)) "
+            + "and (:groomer is null or a.groomer.gid = :groomer) "
+            + "and (:view in ('all','today') or (:view = 'upcoming' and " + UPCOMING + ") "
             + "or (:view = 'history' and (a.startTime <= :now or (" + CURRENT_STATUS + ") not in ('pending','confirmed'))) "
-            + "or (:view in ('today','agenda') and a.startTime >= :dayStart and a.startTime < :dayEnd "
-            + "and (:view = 'today' or (" + CURRENT_STATUS + ") in ('pending','confirmed','completed'))))")
+            + "or (:view = 'agenda' and (" + CURRENT_STATUS + ") in ('pending','confirmed','completed')))")
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"user", "pet", "groomer", "serviceType"})
     List<Appointment> findVisibleInWindow(@Param("owner") Integer owner, @Param("status") String status, @Param("now") Timestamp now,
             @Param("view") String view, @Param("dayStart") Timestamp dayStart, @Param("dayEnd") Timestamp dayEnd,
-            org.springframework.data.domain.Pageable pageable);
+            @Param("groomer") Integer groomer, org.springframework.data.domain.Pageable pageable);
+    @Query(value = "select count(distinct a.uid) from appointment a where " + SQL_PERIOD
+            + "and (" + SQL_STATUS + ") = 'completed'", nativeQuery = true)
+    long reportUniqueCustomerCount(@Param("fromTime") Timestamp from, @Param("toTime") Timestamp to, @Param("now") Timestamp now);
     String DAILY = "select cast(a.start_time as date), " + SQL_STATUS + ", count(*), sum(coalesce(bill.amount,floor(a.totalprice),0)), sum(coalesce(bill.amount,0)) "
             + "from appointment a left join invoices bill on bill.aid=a.aid where " + SQL_PERIOD + "group by cast(a.start_time as date), " + SQL_STATUS;
     String SERVICE_NAME = "case when i.aid is null then s.service_name else i.service_name end";
@@ -132,7 +154,7 @@ public interface AppointmentRepo extends JpaRepository<Appointment, Integer> {
             + " union all select null, " + SERVICE_NAME + ", count(*), 0, 0, 1 " + SERVICE_ROWS;
     @Query(value = REPORT_SUMMARY
             + " union all select null, null, (select count(*) from user where type=0), "
-            + "(select count(*) from pet where deleted=false or deleted is null), "
+            + "0, " // petCount is supplied by ManagerController from the manager pet catalog
             + "(select count(*) from appointment a where " + SQL_STATUS + "='pending'), 2", nativeQuery = true)
     List<Object[]> dashboardSummary(@Param("fromTime") Timestamp from, @Param("toTime") Timestamp to, @Param("now") Timestamp now);
 

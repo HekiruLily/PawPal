@@ -269,13 +269,13 @@
                                 </div>
                             </td> -->
                         <td class="px-6 py-4" th:text="${user.uid}"></td>
-                        <td class="px-6 py-4" th:text="${user.username}"></td>
+                        <td class="px-6 py-4" th:text="${user.contactOnly == true ? user.name : user.username}"></td>
                         <td class="px-6 py-4" th:text="''"></td>
                         <td class="px-6 py-4" th:text="${user.registrationTime}"></td>
                         <td class="px-6 py-4" th:text="${user.imageURL}"></td>
                         <td class="px-6 py-4" th:text="${user.gender}"></td>
                         <td class="px-6 py-4" th:text="${user.phoneNumber}"></td>
-                        <td class="px-6 py-4" th:text="${user.email}"></td>
+                        <td class="px-6 py-4" th:text="${user.contactOnly == true ? user.contactEmail : user.email}"></td>
                     </tr>
                 </tbody>
             </table>
