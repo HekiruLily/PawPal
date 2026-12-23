@@ -267,6 +267,34 @@ const paid = {
     groomerName: 'Mai',
   },
 };
+it('shares a paid invoice with the review screen until a write', async () => {
+  mockPreviews = new Map();
+  await render(InvoiceScreen, paid);
+  act(() => tree.unmount());
+  await render(ServiceReviewScreen, paid);
+  expect(request).toHaveBeenCalledTimes(1);
+  act(() => tree.unmount());
+  invalidatePreviews();
+  await render(InvoiceScreen, { ...paid, canReview: false });
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(actions()).not.toContain('Đánh giá dịch vụ');
+});
+it('does not reuse another appointment invoice', async () => {
+  mockPreviews = new Map();
+  await render(InvoiceScreen, paid);
+  act(() => tree.unmount());
+  request.mockResolvedValue({ paid: false });
+  await act(async () => {
+    tree = TestRenderer.create(
+      <InvoiceScreen
+        route={{ params: { appointment: { ...appointment, aid: 19 } } } as any}
+        navigation={{ goBack: jest.fn() } as any}
+      />,
+    );
+  });
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(actions()).not.toContain('Đánh giá dịch vụ');
+});
 const actions = () =>
   tree.root.findAllByType(ActionButton).map(el => el.props.title);
 it('hides the review action on a historical booking without payment', async () => {

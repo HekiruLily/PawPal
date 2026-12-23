@@ -27,10 +27,12 @@ export function useApiData<T>(
   key = '',
   initialData: T | null = null,
   freshForMs = 0,
-  reuseOnRemount = false,
+  reuseOnRemount: boolean | symbol = false,
 ) {
   const { user, listPreviews } = useAuth();
   const shared = reuseOnRemount && user && freshForMs ? listPreviews : null;
+  const namespace =
+    typeof reuseOnRemount === 'symbol' ? reuseOnRemount : undefined;
   const owner = `${user?.uid}:${user?.role}`;
   const scope = `${owner}:${key}`;
   const [snapshot, setSnapshot] = useState<{
@@ -39,7 +41,9 @@ export function useApiData<T>(
     error: string;
   }>(() => {
     // Start with a valid session preview to avoid mounting the loader first.
-    const entry = shared?.get(load)?.get(scope) as Preview<T> | undefined;
+    const entry = shared?.get(namespace ?? load)?.get(scope) as
+      | Preview<T>
+      | undefined;
     return {
       scope,
       data: fresh(entry, freshForMs) ? entry.data : initialData,
@@ -47,7 +51,7 @@ export function useApiData<T>(
     };
   });
   const [loading, setLoading] = useState(
-    () => !fresh(shared?.get(load)?.get(scope), freshForMs),
+    () => !fresh(shared?.get(namespace ?? load)?.get(scope), freshForMs),
   );
   const lifecycle = useRef({ generation: 0, active: false, scope: '' });
   const cache = useRef(new Map<string, Preview<T>>());
@@ -79,8 +83,11 @@ export function useApiData<T>(
             revision === backendRevision &&
             AppState.currentState !== 'background' &&
             AppState.currentState !== 'inactive'
-          )
+          ) {
+            // Keep only the last detail within a parameterized namespace.
+            if (namespace) cache.current.clear();
             cache.current.set(requestScope, { data: value, at, revision });
+          }
           setSnapshot({ scope: requestScope, data: value, error: '' });
         }
       } catch (reason) {
@@ -96,7 +103,7 @@ export function useApiData<T>(
         if (state.generation === current) setLoading(false);
       }
     },
-    [freshForMs],
+    [freshForMs, namespace],
   );
   const reload = useCallback(() => fetchData(), [fetchData]);
   useFocusEffect(
@@ -104,11 +111,12 @@ export function useApiData<T>(
       const state = lifecycle.current;
       if (shared) {
         // A stable loader always returns the same type for this list.
-        const existing = shared.get(loader.current);
+        const identity = namespace ?? loader.current;
+        const existing = shared.get(identity);
         if (existing) cache.current = existing as Map<string, Preview<T>>;
         else {
           cache.current = new Map();
-          shared.set(loader.current, cache.current);
+          shared.set(identity, cache.current);
         }
       }
       const entries = cache.current;
@@ -152,7 +160,7 @@ export function useApiData<T>(
         state.active = false;
         state.generation++;
       };
-    }, [fetchData, freshForMs, owner, reload, scope, shared]),
+    }, [fetchData, freshForMs, namespace, owner, reload, scope, shared]),
   );
   return {
     data: snapshot.scope === scope ? snapshot.data : null,

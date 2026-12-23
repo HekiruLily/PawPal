@@ -11,6 +11,8 @@ import { errorMessage } from '../utils/errors';
 import { effectiveStatus } from '../utils/appointments';
 import { PREVIEW_FRESH_MS, useApiData } from './useApiData';
 
+const invoicePreview = Symbol('invoice');
+
 export function useInvoice(appointment: Appointment | null) {
   const { user } = useAuth();
   const aid =
@@ -19,7 +21,10 @@ export function useInvoice(appointment: Appointment | null) {
       : undefined;
   const state = useApiData(
     () => (aid ? appointmentApi.invoice(aid) : Promise.resolve(null)),
-    String(aid),
+    `${aid}:${appointment?.version}`,
+    null,
+    aid ? PREVIEW_FRESH_MS : 0,
+    aid ? invoicePreview : false,
   );
   const bill =
     aid && !state.loading && !state.error && state.data?.paid === true

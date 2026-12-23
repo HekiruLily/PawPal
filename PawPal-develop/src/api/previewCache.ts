@@ -1,7 +1,7 @@
 export type Preview<T> = { data: T; at: number; revision: number };
-// A separate map for each signed-in session. Only opt-in list loaders are keys.
+// A separate map for each signed-in session. Parameterized loaders use a stable symbol.
 export type ListPreviews = Map<
-  () => Promise<unknown>,
+  symbol | (() => Promise<unknown>),
   Map<string, Preview<unknown>>
 >;
 
