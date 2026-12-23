@@ -88,7 +88,8 @@ public class AuthenticationInterceptor implements HandlerInterceptor {
             HttpSession session = request.getSession(false);
             com.cpt202.appointment_system.Models.User account;
             if (manager) account = sessions.manager(session);
-            else if ((path.startsWith("/customer/") && !path.equals("/customer/api/uploads")) || path.startsWith("/Appointment/"))
+            else if ((path.startsWith("/customer/") && !path.equals("/customer/api/uploads"))
+                    || (path.startsWith("/Appointment/") && !path.equals("/Appointment/appointmentList/view")))
                 account = sessions.customer(session);
             else account = sessions.user(session);
             limit("uid:" + account.getUid(), accountLimit, response);

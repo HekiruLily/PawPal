@@ -41,12 +41,26 @@ export function getFirebase() {
   const rnAuth = authSdk as typeof authSdk & {
     getReactNativePersistence?: (value: AuthStorage) => Persistence;
   };
-  const auth =
-    storage && rnAuth.getReactNativePersistence
-      ? authSdk.initializeAuth(app, {
-          persistence: rnAuth.getReactNativePersistence(storage),
-        })
-      : authSdk.getAuth(app);
+  let auth: authSdk.Auth;
+  if (storage && rnAuth.getReactNativePersistence) {
+    try {
+      auth = authSdk.initializeAuth(app, {
+        persistence: rnAuth.getReactNativePersistence(storage),
+      });
+    } catch (error) {
+      if (
+        !error ||
+        typeof error !== 'object' ||
+        !('code' in error) ||
+        error.code !== 'auth/already-initialized'
+      ) {
+        throw error;
+      }
+      auth = authSdk.getAuth(app);
+    }
+  } else {
+    auth = authSdk.getAuth(app);
+  }
   const database = getDatabase(app, firebaseConfig.databaseURL);
   if (firebaseEmulators.enabled) {
     authSdk.connectAuthEmulator(

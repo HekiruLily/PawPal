@@ -7,20 +7,23 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.RequestParam;
 
+import com.cpt202.appointment_system.Common.ApiException;
+import com.cpt202.appointment_system.Common.ApiViews;
 import com.cpt202.appointment_system.Common.Result;
 import com.cpt202.appointment_system.Models.Appointment;
+import com.cpt202.appointment_system.Models.BookingForm;
 import com.cpt202.appointment_system.Models.Groomer;
 import com.cpt202.appointment_system.Models.Pet;
 import com.cpt202.appointment_system.Models.ServiceType;
@@ -66,9 +69,7 @@ public class AppointmentService {
 	public List<Appointment> getAppointmentBy_CName(@RequestParam String username) {
 
 		List<User> userList = userRepo.findByUsernameContaining(username);
-		User findUser = userList.get(0);
-		return appointmentRepo.findByUser(findUser);
-		// userRepo.findByUsernameContaining(appointment.getUser().getUsername());
+		return userList.isEmpty() ? List.of() : appointmentRepo.findByUser(userList.get(0));
 
 	}
 
@@ -78,8 +79,7 @@ public class AppointmentService {
 
 	public List<Appointment> getAppointmentBy_GroomerName(@RequestParam String grommername) {
 		List<Groomer> groList = groRepo.findByNameContaining(grommername);
-		Groomer findGroomer = groList.get(0);
-		return appointmentRepo.findByGroomer(findGroomer);
+		return groList.isEmpty() ? List.of() : appointmentRepo.findByGroomer(groList.get(0));
 	}
 
 	// YYY
@@ -95,25 +95,20 @@ public class AppointmentService {
 	 */
 	// YYY
 	public List<Appointment> appointmentSearch(@RequestParam String keyword) {
-		List<Appointment> resulList = new ArrayList<>();
-		if (isInteger(keyword)) {
-			Appointment resulList_aid = appointmentRepo.findByAid(Integer.valueOf(keyword).intValue());
-			List<Appointment> resulList_gid = appointmentRepo.findByGroomer(Integer.valueOf(keyword).intValue());
-			List<Appointment> resulList_sid = appointmentRepo.findBySid(Integer.valueOf(keyword).intValue());
-			List<Appointment> resulList_price = appointmentRepo.findBytotalPrice(Double.valueOf(keyword));
-
-			if (resulList_aid != null)
-				resulList.add(resulList_aid);
-			if (resulList_gid != null)
-				resulList.addAll(resulList_gid);
-			if (resulList_sid != null)
-				resulList.addAll(resulList_sid);
-			if (resulList_price != null)
-				resulList.addAll(resulList_price);
+		if (!isInteger(keyword)) {
+			return List.of();
 		}
-		LinkedHashSet<Appointment> hashSet = new LinkedHashSet<>(resulList);
-		ArrayList<Appointment> resulList_Final = new ArrayList<>(hashSet);
-		return resulList_Final;
+		int value = Integer.parseInt(keyword);
+		Map<Integer, Appointment> matches = new LinkedHashMap<>();
+		Appointment exact = appointmentRepo.findByAid(value);
+		if (exact != null) {
+			matches.put(exact.getAid(), exact);
+		}
+		for (List<Appointment> results : List.of(appointmentRepo.findByGroomer(value),
+				appointmentRepo.findBySid(value), appointmentRepo.findBytotalPrice((double) value))) {
+			results.forEach(appointment -> matches.putIfAbsent(appointment.getAid(), appointment));
+		}
+		return new ArrayList<>(matches.values());
 	}
 
 	public Result<?> getAppointmentBy_Uid(@RequestParam User user) {
@@ -158,20 +153,25 @@ public class AppointmentService {
 	// Customer can make appointment when fill in all feilds
     @org.springframework.transaction.annotation.Transactional
     public Result<?> makeAppointment_C(Appointment a) {
-        com.cpt202.appointment_system.Models.BookingForm form = legacyForm(a);
+        BookingForm form = legacyForm(a);
         User actor = sessions.current();
         java.util.Map<String, Object> quote = booking.quote(actor, form);
         form.setExpectedTotal((Long)quote.get("totalPrice")); form.setExpectedDuration((Integer)quote.get("durationMinutes"));
         return Result.success(booking.create(actor, form), "Đã gửi yêu cầu đặt lịch.");
     }
-    private com.cpt202.appointment_system.Models.BookingForm legacyForm(Appointment a) {
-        com.cpt202.appointment_system.Models.BookingForm f = new com.cpt202.appointment_system.Models.BookingForm();
-        if (a.getPet() == null || a.getServiceType() == null || a.getStartTime() == null) throw new com.cpt202.appointment_system.Common.ApiException(400, "Thiếu thông tin đặt lịch.");
-        f.setPetId(a.getPet().getPid()); f.setServiceIds(java.util.List.of(a.getServiceType().getSid()));
-        f.setGroomerId(a.getGroomer() == null ? null : a.getGroomer().getGid());
-        // Legacy datetime-local is a shop-local wall time, not an instant from the device.
-        f.setStartTime(a.getStartTime().toLocalDateTime().atZone(com.cpt202.appointment_system.Common.ApiViews.ZONE).toOffsetDateTime());
-        return f;
+    private BookingForm legacyForm(Appointment a) {
+        Integer petId = a.getPet() == null ? null : a.getPet().getPid();
+        Integer serviceId = a.getServiceType() == null ? null : a.getServiceType().getSid();
+        ApiException.require(petId != null && petId > 0, "Chọn thú cưng hợp lệ.");
+        ApiException.require(serviceId != null && serviceId > 0, "Chọn dịch vụ hợp lệ.");
+        ApiException.require(a.getStartTime() != null, "Chọn ngày giờ đặt lịch.");
+
+        BookingForm form = new BookingForm();
+        form.setPetId(petId);
+        form.setServiceIds(List.of(serviceId));
+        form.setGroomerId(a.getGroomer() == null ? null : a.getGroomer().getGid());
+        form.setStartTime(a.getStartTime().toInstant().atZone(ApiViews.ZONE).toOffsetDateTime());
+        return form;
     }
 
 	public static boolean isOverlap(Timestamp start1, Timestamp end1, Timestamp start2, Timestamp end2) {
@@ -189,9 +189,10 @@ public class AppointmentService {
         return Result.success(booking.cancel(sessions.current(), aid, a.getVersion()), "Đã hủy lịch.");
     }
     public Result<?> modifyAppointment_C(Appointment a) {
+        ApiException.require(a.getAid() != null && a.getAid() > 0, "Mã lịch hẹn không hợp lệ.");
         Appointment existing = appointmentRepo.findByAid(a.getAid());
         if (existing == null) throw new com.cpt202.appointment_system.Common.ApiException(404, "Không tìm thấy lịch hẹn.");
-        com.cpt202.appointment_system.Models.BookingForm form = legacyForm(a);
+        BookingForm form = legacyForm(a);
         User user = sessions.current(); java.util.Map<String, Object> quote = booking.quote(user, form);
         form.setExpectedTotal((Long)quote.get("totalPrice")); form.setExpectedDuration((Integer)quote.get("durationMinutes")); form.setVersion(existing.getVersion());
         return Result.success(booking.edit(user, a.getAid(), form), "Đã sửa lịch.");
@@ -220,8 +221,12 @@ public class AppointmentService {
 	}
 
 	public static boolean isInteger(String str) {
-		Pattern pattern = Pattern.compile("^[-\\+]?[\\d]*$");
-		return pattern.matcher(str).matches();
+		try {
+			Integer.parseInt(str);
+			return true;
+		} catch (NumberFormatException e) {
+			return false;
+		}
 	}
 
 	public List<Appointment> appointmentSearch_M(@RequestParam String keyword) {

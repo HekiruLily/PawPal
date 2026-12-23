@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.cpt202.appointment_system.Common.Result;
@@ -80,6 +81,7 @@ public class ServiceTypeController {
     //Manager can add a new service to the database
     @ManagerOnly
     @PostMapping("/addService")
+    @ResponseBody
     public Result<?> addService(@RequestBody ServiceType service){
         return serviceTypeService.addService_M(service);
     }

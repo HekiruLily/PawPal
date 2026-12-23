@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Add groomer</title>
+    <link rel="stylesheet" th:href="@{/assets/css/bootstrap.css}">
+</head>
+<body>
+<main class="container py-4">
+    <h1>Add groomer</h1>
+    <form th:action="@{/manager/groomerList/add}" th:object="${groomer}" method="post">
+        <div class="form-group">
+            <label for="name">Name</label>
+            <input class="form-control" th:field="*{name}" maxlength="50" required>
+        </div>
+        <div class="form-group">
+            <label for="gender">Gender</label>
+            <input class="form-control" th:field="*{gender}" maxlength="20" required>
+        </div>
+        <div class="form-group">
+            <label for="phoneNumber">Phone number</label>
+            <input class="form-control" type="tel" th:field="*{phoneNumber}" maxlength="20">
+        </div>
+        <div class="form-group">
+            <label for="rank">Rank</label>
+            <input class="form-control" type="number" th:field="*{rank}" min="0" max="100">
+        </div>
+        <div class="form-group">
+            <label for="description">Description</label>
+            <textarea class="form-control" th:field="*{description}" maxlength="255"></textarea>
+        </div>
+        <button class="btn btn-primary" type="submit">Add groomer</button>
+        <a class="btn btn-link" th:href="@{/manager/groomerList}">Back to groomers</a>
+    </form>
+</main>
+</body>
+</html>

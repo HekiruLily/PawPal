@@ -1,19 +1,14 @@
 package com.cpt202.appointment_system.Models;
-import java.sql.Date;
-import java.sql.Time;
 import java.sql.Timestamp;
+import java.time.DateTimeException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
-import javax.persistence.Column;
-import javax.persistence.JoinColumn;
-import javax.persistence.ManyToOne;
-
 import org.springframework.beans.BeanUtils;
-import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.util.StringUtils;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
+import com.cpt202.appointment_system.Common.ApiException;
+import com.cpt202.appointment_system.Common.ApiViews;
 import lombok.Data;
 import lombok.AllArgsConstructor;
 import lombok.NoArgsConstructor;
@@ -75,9 +70,13 @@ public class AppointmentForm {
 
     public Appointment toAppointment(Class<Appointment> clazz){
         Appointment appointment = BeanUtils.instantiateClass(clazz);
-        if (StringUtils.hasLength(startTime)) {
-            LocalDateTime localDateTime = LocalDateTime.parse(startTime, DateTimeFormatter.ISO_LOCAL_DATE_TIME);
-            appointment.setStartTime(Timestamp.valueOf(localDateTime));
+        if (StringUtils.hasText(startTime)) {
+            try {
+                LocalDateTime localDateTime = LocalDateTime.parse(startTime, DateTimeFormatter.ISO_LOCAL_DATE_TIME);
+                appointment.setStartTime(Timestamp.from(localDateTime.atZone(ApiViews.ZONE).toInstant()));
+            } catch (DateTimeException | IllegalArgumentException e) {
+                throw new ApiException(400, "Ngày giờ đặt lịch không hợp lệ.");
+            }
         }
         BeanUtils.copyProperties(this, appointment, "startTime");
         return appointment;

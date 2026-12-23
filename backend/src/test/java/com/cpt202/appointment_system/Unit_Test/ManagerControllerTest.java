@@ -1,5 +1,6 @@
 package com.cpt202.appointment_system.Unit_Test;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.ArgumentMatchers.any;
 
@@ -85,8 +86,9 @@ public class ManagerControllerTest {
 
     @Test
     public void testDeleteGroomer() {
-        String result = managerController.deleteGroomer(new Groomer());
+        String result = managerController.deleteGroomer(1);
         assert (result.equals("redirect:/maintain/maintainGroomer"));
+        verify(groomerService).deleteGroomerById(1);
     }
 
     @Test

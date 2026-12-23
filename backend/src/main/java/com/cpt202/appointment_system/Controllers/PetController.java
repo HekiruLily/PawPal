@@ -13,16 +13,12 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.cpt202.appointment_system.Common.Result;
 import com.cpt202.appointment_system.Models.Pet;
 import com.cpt202.appointment_system.Models.User;
-import com.cpt202.appointment_system.Repositories.PetRepo;
 import com.cpt202.appointment_system.Services.PetService;
-import com.cpt202.appointment_system.Services.UserService;
 
 @Controller
 @RequestMapping("/customer")
@@ -41,14 +37,6 @@ public class PetController {
     @Autowired
     private PetService petService;
 
-    @Autowired
-    private PetRepo petRepo;
-
-
-    @Autowired
-    private UserService userService;
-
-
     //SQZ And WJT
     // @PostMapping("/customer/petList/update")
     // public Result<?> deletePet(@RequestBody Pet pet){
@@ -57,11 +45,8 @@ public class PetController {
 
     // User can choose from his own pet list
     @GetMapping("/makeAppointment")
-    public String getPetList(Model model, int uid){
-        User user = sessions.current();
-        List<Pet> petList = petRepo.findByUser(user);
-        model.addAttribute("petList", petList);
-        return "makeAppointment";
+    public String getPetList(){
+        return "redirect:/Appointment/appoint";
     }
 
 
@@ -80,7 +65,7 @@ public class PetController {
         List<Pet> petList = petService.listAllPets(user);
         List<Pet> petShown = new ArrayList<>();
         for (Pet pet: petList){
-            if (pet.getSize().equals("") && pet.getType().equals("")){
+            if ("".equals(pet.getSize()) && "".equals(pet.getType())){
             }
             else {
                 petShown.add(pet);
@@ -147,12 +132,8 @@ public class PetController {
 
 
     @PostMapping("/profile/pet/delete")
-    public String removePet(HttpSession session, @ModelAttribute("pet") Pet p, Model model){
-        User user = sessions.customer(session);
-
-        Pet pet = petRepo.findByPid(p.getPid());
-        petService.pseudoDeletePet(pet, user);
-
+    public String removePet(HttpSession session, @ModelAttribute("pet") Pet pet){
+        petService.deletePet(sessions.customer(session), pet.getPid());
         return "redirect:/customer/profile";
                 
     }

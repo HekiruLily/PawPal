@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Appointments</title>
+    <link rel="stylesheet" th:href="@{/assets/css/bootstrap.css}">
+</head>
+<body>
+<main class="container py-4">
+    <h1>Appointments</h1>
+    <form th:if="${managerView}" class="mb-3" th:action="@{/Appointment/manager/appointmentList/search}" method="post">
+        <label for="keyword">Search by appointment, groomer or service ID, or total price</label>
+        <div class="input-group">
+            <input class="form-control" id="keyword" name="keyword" th:value="${keyword}">
+            <button class="btn btn-primary" type="submit">Search</button>
+        </div>
+    </form>
+    <p th:if="${#lists.isEmpty(appointmentList)}">No appointments found.</p>
+    <div class="table-responsive" th:unless="${#lists.isEmpty(appointmentList)}">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th scope="col">Appointment</th>
+                    <th scope="col">Start time</th>
+                    <th scope="col" th:if="${managerView}">Customer</th>
+                    <th scope="col">Pet</th>
+                    <th scope="col">Service</th>
+                    <th scope="col">Groomer</th>
+                    <th scope="col">Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr th:each="appointment : ${appointmentList}">
+                    <td><a th:href="@{/Appointment/appointmentList/view(aid=${appointment.aid})}" th:text="${appointment.reference}"></a></td>
+                    <td th:text="${appointment.startTime}"></td>
+                    <td th:if="${managerView}" th:text="${appointment.customerName}"></td>
+                    <td th:text="${appointment.petName}"></td>
+                    <td th:text="${appointment.serviceName}"></td>
+                    <td th:text="${appointment.groomerName}"></td>
+                    <td th:text="${appointment.status}"></td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</main>
+</body>
+</html>

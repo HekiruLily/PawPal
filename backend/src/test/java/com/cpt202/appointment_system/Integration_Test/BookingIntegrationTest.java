@@ -664,6 +664,120 @@ class BookingIntegrationTest {
                 .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/Appointment/payment"));
         assertEquals(1, appointments.count()); assertEquals(180000d, customerSession.getAttribute("price"));
     }
+
+    @Test void legacyWebRoutesRenderWithAnAuthenticatedSession() throws Exception {
+        Appointment appointment = row("pending", form(pet, bath).getStartTime().toInstant());
+        MockHttpSession managerSession = session(manager);
+        MockHttpSession customerSession = session(customer);
+        Map<String, String> managerViews = Map.of(
+                "/manager/groomerList", "MaintainGroomer",
+                "/manager/groomerList/add", "addGroomer",
+                "/customer/manager/customerList", "MaintainUser",
+                "/Appointment/manager/appointmentList", "allAppointments",
+                "/Appointment/manager/appointmentList/search", "allAppointments");
+        for (var route : managerViews.entrySet()) {
+            mvc.perform(get(route.getKey()).session(managerSession))
+                    .andExpect(status().isOk()).andExpect(view().name(route.getValue()));
+        }
+        mvc.perform(post("/Appointment/manager/appointmentList/search").session(managerSession)
+                        .param("keyword", appointment.getAid().toString()))
+                .andExpect(status().isOk()).andExpect(view().name("allAppointments"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(ApiViews.appointmentReference(appointment))));
+        mvc.perform(post("/manager/groomerList/add").session(managerSession).param("name", "New Groomer").param("gender", "Nữ"))
+                .andExpect(redirectedUrl("/manager/groomerList"));
+        mvc.perform(get("/Appointment/customer/appointmentList").session(customerSession))
+                .andExpect(status().isOk()).andExpect(view().name("allAppointments"));
+        for (MockHttpSession actor : List.of(managerSession, customerSession)) {
+            mvc.perform(get("/Appointment/appointmentList/view").session(actor).param("aid", appointment.getAid().toString()))
+                    .andExpect(status().isOk()).andExpect(view().name("appointmentDetail"));
+        }
+        mvc.perform(get("/Appointment/appointmentList/view").session(session(other)).param("aid", appointment.getAid().toString()))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/customer/makeAppointment").session(customerSession))
+                .andExpect(redirectedUrl("/Appointment/appoint"));
+        for (String path : List.of("/Appointment/appoint", "/Appointment/makeAppointment")) {
+            mvc.perform(get(path).session(customerSession))
+                    .andExpect(status().isOk()).andExpect(view().name("makeappointment"))
+                    .andExpect(model().attributeExists("pet", "appointmentForm"))
+                    .andExpect(content().string(org.hamcrest.Matchers.containsString("name=\"serviceType.sid\"")));
+        }
+    }
+
+    @Test void legacySearchAndUpdateRoutesReturnJson() throws Exception {
+        Appointment appointment = row("pending", form(pet, bath).getStartTime().toInstant());
+        MockHttpSession managerSession = session(manager);
+        MockHttpSession customerSession = session(customer);
+        String searches = "/Appointment/manager/appointmentList/search/";
+        mvc.perform(get(searches + "customername").session(managerSession).param("customerName", customer.getUsername()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].aid").value(appointment.getAid()));
+        mvc.perform(get(searches + "service").session(managerSession).param("service", bath.getServiceName()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].aid").value(appointment.getAid()));
+        mvc.perform(get(searches + "grommer").session(managerSession).param("groomerName", groomer.getName()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].aid").value(appointment.getAid()));
+        mvc.perform(get(searches + "grommer").session(managerSession).param("groomerName", "absent"))
+                .andExpect(status().isOk()).andExpect(content().json("[]"));
+        mvc.perform(get(searches + "customername").session(managerSession).param("customerName", "absent"))
+                .andExpect(status().isOk()).andExpect(content().json("[]"));
+        mvc.perform(get("/Appointment/customer/appointmentList/search").session(customerSession).param("username", customer.getUsername()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].aid").value(appointment.getAid()));
+        mvc.perform(get("/customer/manager/customerList/view").session(managerSession).param("uid", customer.getUid().toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.user.uid").value(customer.getUid()))
+                .andExpect(jsonPath("$.data.user.password").doesNotExist());
+        mvc.perform(get("/customer/groomerList/search").session(customerSession).param("username", groomer.getName()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].gid").value(groomer.getGid()));
+        String managerGroomers = "/appointment-system/manager/groomerList/";
+        for (String action : List.of("view", "search")) {
+            mvc.perform(get(managerGroomers + action).session(managerSession).param("gid", groomer.getGid().toString()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.gid").value(groomer.getGid()));
+        }
+        mvc.perform(post(managerGroomers + "edit").session(managerSession).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("gid", groomer.getGid(), "name", "Updated Groomer", "gender", "Nữ"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value("0"));
+        mvc.perform(post("/appointment-system/addService").session(managerSession).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"serviceName\":\"Brush\",\"basicPrice\":50000,\"serviceTime\":30}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value("0"));
+        mvc.perform(post("/customer/profile/edit").session(customerSession).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Updated Customer\",\"phoneNumber\":\"0900000000\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.name").value("Updated Customer"));
+        String newTime = form(pet, bath).getStartTime().plusDays(1)
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX"));
+        mvc.perform(post("/Appointment/customer/editAppointment").session(customerSession).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("aid", appointment.getAid(), "startTime", newTime,
+                                "pet", Map.of("pid", pet.getPid()), "serviceType", Map.of("sid", bath.getSid()),
+                                "groomer", Map.of("gid", groomer.getGid())))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.aid").value(appointment.getAid()));
+        mvc.perform(post("/Appointment/customer/cancelAppointment").session(customerSession).contentType(MediaType.APPLICATION_JSON)
+                        .content(appointment.getAid().toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("cancelled"));
+    }
+
+    @Test void malformedLegacyRequestsReturnClientErrors() throws Exception {
+        MockHttpSession managerSession = session(manager);
+        MockHttpSession customerSession = session(customer);
+        for (String keyword : List.of("", "-", "+", "2147483648", "-2147483649")) {
+            mvc.perform(post("/Appointment/manager/appointmentList/search").session(managerSession).param("keyword", keyword))
+                    .andExpect(status().isOk()).andExpect(model().attribute("appointmentList", List.of()));
+        }
+        for (String action : List.of("deleteGroomer", "deleteServiceType")) {
+            mvc.perform(post("/maintain/" + action).session(managerSession))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("400"));
+        }
+        mvc.perform(post("/customer/profile/pet/delete").session(customerSession).param("pid", "2147483647"))
+                .andExpect(status().isNotFound());
+        mvc.perform(post("/customer/profile/pet/delete").session(customerSession))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/customer/api/uploads").session(customerSession).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("400"));
+        for (String time : List.of("invalid-date", "+999999999-12-31T23:59:59")) {
+            mvc.perform(post("/Appointment/appoint").session(customerSession).param("startTime", time)
+                            .param("pet.pid", pet.getPid().toString()).param("serviceType.sid", bath.getSid().toString()))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("400"));
+        }
+        mvc.perform(post("/Appointment/appoint").session(customerSession).param("pet.pid", pet.getPid().toString())
+                        .param("serviceType.sid", "").param("startTime", form(pet, bath).getStartTime().toLocalDateTime().toString()))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("400"));
+        assertEquals(0, appointments.count());
+    }
     @Test void managerInputsKeepIdentityServerOwnedAndRejectStringControlFields() throws Exception {
         var created = mvc.perform(post("/maintain/api/groomers").session(session(manager)).contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(Map.of("gid", groomer.getGid(), "name", "New staff", "gender", "Nữ", "rank", 1))))

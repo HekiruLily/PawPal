@@ -99,8 +99,7 @@ public class ManagerWebController {
     }
 
     @PostMapping("/deleteGroomer")
-    public String deleteGroomer(@ModelAttribute Groomer groomer) {
-        Integer gid = groomer.getGid();
+    public String deleteGroomer(@RequestParam("gid") Integer gid) {
         groomerService.deleteGroomerById(gid);
         return "redirect:/maintain/maintainGroomer";
     }
@@ -142,8 +141,7 @@ public class ManagerWebController {
     }
 
     @PostMapping("/deleteServiceType")
-    public String deleteServiceType(@ModelAttribute ServiceType serviceType) {
-        Integer sid = serviceType.getSid();
+    public String deleteServiceType(@RequestParam("sid") Integer sid) {
         ServiceTypeService.deleteServiceTypeById(sid);
         return "redirect:/maintain/maintainServiceType";
     }
