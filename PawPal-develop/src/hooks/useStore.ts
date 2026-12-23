@@ -7,14 +7,14 @@ import { errorMessage } from '../utils/errors';
 
 // Only detail screens opt into showing their caller's snapshot during refresh.
 // Booking continues to wait for a fresh response before offering any slots.
-export function useStore(preview?: Store | null) {
-  const state = useApiData(storeApi.get, 'store', preview ?? null);
+export function useStore(preview?: Store | null, freshForMs = 0) {
+  const state = useApiData(storeApi.get, 'store', preview ?? null, freshForMs);
   const refreshing = preview !== undefined && state.loading && !!state.data;
   return { ...state, refreshing, loading: state.loading && !refreshing };
 }
 
 // Align with the minute boundary, even when entering the screen at hh:mm:59.
-export function useStoreClock(reload: () => void) {
+export function useStoreClock(reload?: () => void) {
   const focused = useIsFocused();
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -26,7 +26,12 @@ export function useStoreClock(reload: () => void) {
     }
     function tick() {
       const current = new Date();
-      setNow(current);
+      setNow(previous =>
+        Math.floor(previous.getTime() / 60000) ===
+        Math.floor(current.getTime() / 60000)
+          ? previous
+          : current,
+      );
       timer = setTimeout(tick, 60000 - (current.getTime() % 60000));
     }
     let active =
@@ -39,7 +44,7 @@ export function useStoreClock(reload: () => void) {
       if (!active) stop();
       else if (!wasActive) {
         tick();
-        reload();
+        reload?.();
       }
     });
     return () => {

@@ -28,6 +28,10 @@ public class AppointmentController {
     public Result<?> create(@RequestBody com.cpt202.appointment_system.Models.BookingForm form, HttpSession session) {
         return Result.success(booking.create(sessions.customer(session), form), "Đã gửi yêu cầu.");
     }
+    @GetMapping("/api/home")
+    public Result<?> home(javax.servlet.http.HttpServletRequest request) {
+        return Result.success(booking.home(sessions.customer(request.getSession(false))), "OK");
+    }
     @GetMapping("/api/appointments")
     public Result<?> list(@RequestParam(required = false) String status, @RequestParam(required = false) String q,
             @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size,

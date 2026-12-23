@@ -4,6 +4,7 @@ import java.sql.Timestamp;
 import java.time.*;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.concurrent.CompletableFuture;
 import javax.persistence.EntityManager;
 import javax.persistence.LockModeType;
 import org.springframework.stereotype.Service;
@@ -18,6 +19,10 @@ import static com.cpt202.appointment_system.Common.ApiException.require;
 @Transactional(readOnly = true)
 public class BookingService {
     @org.springframework.beans.factory.annotation.Autowired private StoreService stores;
+    @org.springframework.beans.factory.annotation.Autowired private CatalogService catalog;
+    @org.springframework.beans.factory.annotation.Autowired
+    @org.springframework.beans.factory.annotation.Qualifier("applicationTaskExecutor")
+    private java.util.concurrent.Executor homeReads;
     @org.springframework.beans.factory.annotation.Autowired private InvoiceService invoices;
     @org.springframework.beans.factory.annotation.Autowired private FirebaseBridgeService firebase;
     @org.springframework.beans.factory.annotation.Autowired private FirebaseBookingService firebaseBookings;
@@ -338,6 +343,23 @@ public class BookingService {
     }
     public List<Map<String, Object>> list(User user, boolean manager, String status, String query) {
         return list(user, manager, status, query, null, null);
+    }
+    // The public reads use independent SQL connections. Keep the owner lookup on the
+    // authenticated request thread and never hold a transaction while waiting.
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public Map<String, Object> home(User customer) {
+        long started = System.nanoTime();
+        var store = CompletableFuture.supplyAsync(stores::get, homeReads);
+        var team = CompletableFuture.supplyAsync(() -> catalog.publicGroomers(null), homeReads);
+        var upcoming = nextForCustomer(customer);
+        try {
+            Map<String, Object> data = Map.of("store", store.join(), "team", team.join(), "appointments", upcoming);
+            org.slf4j.LoggerFactory.getLogger(BookingService.class).debug("Home reads ms={}", (System.nanoTime()-started)/1000000);
+            return data;
+        } catch (java.util.concurrent.CompletionException failure) {
+            if (failure.getCause() instanceof RuntimeException cause) throw cause;
+            throw failure;
+        }
     }
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.SUPPORTS, readOnly = true)
     public List<Map<String, Object>> nextForCustomer(User customer) {

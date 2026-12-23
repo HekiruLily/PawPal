@@ -1,4 +1,6 @@
 import React from 'react';
+import { AppState } from 'react-native';
+import { invalidatePreviews } from '../src/api/previewCache';
 import Renderer, { act } from 'react-test-renderer';
 import { useApiData } from '../src/hooks/useApiData';
 jest.mock('@react-navigation/native', () => ({
@@ -58,4 +60,39 @@ test('changing report filters discards late results and never updates after unmo
   await act(() => tree!.unmount());
   await act(() => result!.reload());
   expect(fresh).toHaveBeenCalledTimes(1);
+});
+
+test('writes, Vietnam midnight and foreground bypass the preview cache', async () => {
+  jest.useFakeTimers();
+  jest.setSystemTime(new Date('2026-12-22T16:59:59Z'));
+  const events = jest.spyOn(AppState, 'addEventListener');
+  const load = jest.fn(async () => 'summary');
+  const view = (ms: number) => <Probe load={load} period="7" freshForMs={ms} />;
+  let tree: Renderer.ReactTestRenderer;
+  try {
+    await act(async () => {
+      tree = Renderer.create(view(15000));
+    });
+    invalidatePreviews();
+    await act(async () => tree!.update(view(14999)));
+    expect(load).toHaveBeenCalledTimes(2);
+    jest.setSystemTime(new Date('2026-12-22T17:00:01Z'));
+    await act(async () => tree!.update(view(15000)));
+    expect(load).toHaveBeenCalledTimes(3);
+    const listener = events.mock.calls[events.mock.calls.length - 1][1];
+    await act(async () => {
+      listener('active');
+    });
+    expect(load).toHaveBeenCalledTimes(3);
+    await act(async () => {
+      listener('background');
+      listener('active');
+      listener('active');
+    });
+    expect(load).toHaveBeenCalledTimes(4);
+  } finally {
+    await act(() => tree!.unmount());
+    events.mockRestore();
+    jest.useRealTimers();
+  }
 });

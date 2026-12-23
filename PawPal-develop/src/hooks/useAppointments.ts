@@ -9,7 +9,7 @@ import {
 } from '../api/appointmentApi';
 import { errorMessage } from '../utils/errors';
 import { effectiveStatus } from '../utils/appointments';
-import { useApiData } from './useApiData';
+import { PREVIEW_FRESH_MS, useApiData } from './useApiData';
 
 export function useInvoice(appointment: Appointment | null) {
   const { user } = useAuth();
@@ -37,6 +37,31 @@ export function useInvoice(appointment: Appointment | null) {
     ? 'Đánh giá dịch vụ'
     : '';
   return { ...state, bill, review, canReview, reviewLabel };
+}
+
+export function useCustomerHome() {
+  const { user, takeHome } = useAuth();
+  return useApiData(
+    () =>
+      (user?.role === 'customer' && takeHome?.(user.uid)) ||
+      appointmentApi.home(),
+    'customer-home',
+    null,
+    PREVIEW_FRESH_MS,
+  );
+}
+
+// Read-only cards do not need pagination or the management action lifecycle.
+export function useAppointmentPreview(manager: boolean) {
+  const view = manager ? 'agenda' : 'upcoming';
+  const result = useApiData(
+    () =>
+      appointmentApi.list(manager, { view, page: 0, size: manager ? 10 : 1 }),
+    view,
+    null,
+    PREVIEW_FRESH_MS,
+  );
+  return { ...result, items: result.data || [] };
 }
 
 export function useAppointments(manager = false, filters?: AppointmentFilters) {

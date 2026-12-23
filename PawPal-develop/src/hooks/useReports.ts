@@ -2,14 +2,19 @@ import { useCallback, useRef, useState } from 'react';
 import { Share } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { managerApi, ReportPeriod } from '../api/managerApi';
-import { useApiData } from './useApiData';
+import { PREVIEW_FRESH_MS, useApiData } from './useApiData';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { errorMessage } from '../utils/errors';
 
 export function useReports(period: ReportPeriod = '7') {
   const [preview, setPreview] = useState(false);
-  const result = useApiData(() => managerApi.getReportSummary(period), period);
+  const result = useApiData(
+    () => managerApi.getReportSummary(period),
+    period,
+    null,
+    PREVIEW_FRESH_MS,
+  );
   const { user } = useAuth();
   const csvScope = `${user?.uid}:${user?.role}:${period}`;
   const current = useRef({

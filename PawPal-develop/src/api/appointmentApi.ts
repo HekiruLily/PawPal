@@ -1,3 +1,6 @@
+import { backendRevision } from './previewCache';
+import type { Store } from './storeApi';
+import type { Groomer } from './groomerApi';
 import { backendRequest, jsonBody } from './backendSession';
 
 export type AppointmentStatus =
@@ -88,7 +91,14 @@ export type InvoiceData = {
   };
   items?: Appointment['items'];
 };
+export type CustomerHome = {
+  store: Store;
+  team: Groomer[];
+  appointments: Appointment[];
+};
+
 export const appointmentApi = {
+  home: () => backendRequest('/Appointment/api/home') as Promise<CustomerHome>,
   invoice: (aid: number) =>
     backendRequest(`/api/appointments/${aid}/invoice`) as Promise<InvoiceData>,
   postReview: (
@@ -191,3 +201,29 @@ export const appointmentApi = {
       true,
     ) as Promise<Appointment>,
 };
+
+// One handoff from verified customer sign-in to the first focused home screen.
+export function prepareCustomerHome(uid: string) {
+  const revision = backendRevision;
+  const started = Date.now();
+  let pending: Promise<CustomerHome> | undefined = appointmentApi.home();
+  pending.catch(() => {
+    pending = undefined;
+  });
+  return {
+    cancel() {
+      pending = undefined;
+    },
+    take(currentUid: string) {
+      const request = pending;
+      pending = undefined;
+      const age = Date.now() - started;
+      return currentUid === uid &&
+        revision === backendRevision &&
+        age >= 0 &&
+        age < 5000
+        ? request
+        : undefined;
+    },
+  };
+}
