@@ -1,15 +1,9 @@
+import { Thumbnail } from '../components/Thumbnail';
 import { useStore } from '../hooks/useStore';
 import { hoursFor } from '../utils/store';
 import type { CustomerScreenProps } from '../navigation/types';
 import React, { useEffect, useState } from 'react';
-import {
-  Image,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Feather from 'react-native-vector-icons/Feather';
 import { useAuth } from '../context/AuthContext';
@@ -191,7 +185,8 @@ export function BookingScreen({
                 onPress={() => setPetId(item.id)}
                 style={[styles.option, petId === item.id && styles.selected]}
               >
-                <Image
+                <Thumbnail
+                  size={180}
                   source={
                     item.imageURL
                       ? { uri: item.imageURL }
@@ -276,7 +271,11 @@ export function BookingScreen({
                   size={22}
                   color={colors.tealDark}
                 />
-                <Image source={servicePhoto(item)} style={styles.petPhoto} />
+                <Thumbnail
+                  size={180}
+                  source={servicePhoto(item)}
+                  style={styles.petPhoto}
+                />
                 <View style={ui.grow}>
                   <Text style={ui.heading}>{item.name}</Text>
                   <Text style={styles.price}>
