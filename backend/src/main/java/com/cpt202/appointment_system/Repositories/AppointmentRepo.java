@@ -104,9 +104,10 @@ public interface AppointmentRepo extends JpaRepository<Appointment, Integer> {
             org.springframework.data.domain.Pageable pageable);
     @Query("select count(a) from Appointment a where " + CURRENT_STATUS + " = :status")
     long countCurrent(@Param("status") String status, @Param("now") Timestamp now);
-    @Query("select a.groomer.gid, count(a) from Appointment a where a.startTime > :now "
-            + "and lower(a.status) in ('pending','confirmed','accepted') group by a.groomer.gid")
-    List<Object[]> countUpcomingByGroomer(@Param("now") Timestamp now);
+    @Query("select g, (select count(a) from Appointment a where a.groomer = g and a.startTime > :now "
+            + "and lower(a.status) in ('pending','confirmed','accepted')) from Groomer g order by g.gid")
+    List<Object[]> staffWithUpcomingCounts(@Param("now") Timestamp now);
+
     String SQL_STATUS = "case when lower(coalesce(a.status, 'pending')) = 'accepted' then 'confirmed' "
             + "when lower(a.status) = 'finished' then 'completed' "
             + "when lower(coalesce(a.status, 'pending')) = 'pending' and a.start_time <= :now then 'expired' "

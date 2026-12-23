@@ -147,6 +147,60 @@ class BookingIntegrationTest {
 
     @Autowired StoreRepo storeRepo;
 
+    @Test void notificationPagesKeepTiesAndScopeTheCursorToTheOwner() throws Exception {
+        Instant at = Instant.now().minusSeconds(60);
+        for (User owner : List.of(customer, customer, other, customer)) {
+            Notification n = new Notification();
+            n.setUserId(owner.getUid()); n.setCreatedAt(at); n.setMessage("QA");
+            notifications.saveAndFlush(n);
+        }
+        var rows = notifications.findAll(org.springframework.data.domain.Sort.by("id"));
+        String path = "/customer/api/notifications";
+        String cursor = rows.get(1).getId().toString();
+        mvc.perform(get(path).session(session(customer)).param("limit", "2")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items.length()").value(2))
+                .andExpect(jsonPath("$.data.items[0].id").value(rows.get(3).getId().intValue()))
+                .andExpect(jsonPath("$.data.nextBefore").value(rows.get(1).getId().intValue()));
+        Notification newer = new Notification();
+        newer.setUserId(customer.getUid()); newer.setCreatedAt(Instant.now()); newer.setMessage("New");
+        notifications.saveAndFlush(newer);
+        mvc.perform(get(path).session(session(customer)).param("limit", "2").param("before", cursor))
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.items[0].id").value(rows.get(0).getId().intValue()))
+                .andExpect(jsonPath("$.data.nextBefore").doesNotExist());
+        mvc.perform(get(path).session(session(other)).param("before", cursor))
+                .andExpect(jsonPath("$.data.items.length()").value(0));
+        mvc.perform(get(path).session(session(customer))).andExpect(jsonPath("$.data.length()").value(4));
+        mvc.perform(get(path).session(session(customer)).param("limit", "51")).andExpect(status().isBadRequest());
+        mvc.perform(get(path).session(session(customer)).param("before", "0")).andExpect(status().isBadRequest());
+    }
+
+    @Test void staffListCountsOnlyUpcomingVisitsInOneRead() {
+        Groomer paused = new Groomer();
+        paused.setName("Mai"); paused.setGender("Nữ"); paused.setRank(1);
+        paused.setAcceptingAppointments(false);
+        groomers.saveAndFlush(paused);
+        Instant now = Instant.now();
+        row("pending", now.plusSeconds(3600));
+        row("accepted", now.plusSeconds(7200));
+        row("confirmed", now.plusSeconds(10800));
+        row("cancelled", now.plusSeconds(14400));
+        row("confirmed", now.minusSeconds(7200));
+        var stats = entityManagerFactory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        stats.clear();
+        try {
+            var staff = catalog.groomers(true, null);
+            assertEquals(1L, stats.getPrepareStatementCount());
+            assertEquals(2, staff.size());
+            assertEquals(3L, staff.get(0).get("upcomingAppointmentCount"));
+            assertEquals(0L, staff.get(1).get("upcomingAppointmentCount"));
+        } finally { stats.setStatisticsEnabled(false); }
+        var visible = catalog.groomers(false, null);
+        assertEquals(1, visible.size());
+        assertFalse(visible.get(0).containsKey("upcomingAppointmentCount"));
+    }
+
     @Test void sharedScheduleConfirmationPreservesAssignedStaffAndUsesOneScheduleStatement() {
         Groomer second = new Groomer();
         second.setName("Mai"); second.setGender("Nữ"); second.setRank(1);

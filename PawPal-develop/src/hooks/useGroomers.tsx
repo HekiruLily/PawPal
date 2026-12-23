@@ -5,7 +5,8 @@ export function useGroomers(manager = true, freshForMs = 0) {
     manager ? groomerApi.list : groomerApi.listPublic,
     manager ? 'manager' : 'public',
     null,
-    manager ? 0 : freshForMs,
+    freshForMs,
+    manager && freshForMs > 0,
   );
   async function mutate(task: () => Promise<unknown>) {
     if (!manager) throw new Error('Chức năng dành cho quản lý.');

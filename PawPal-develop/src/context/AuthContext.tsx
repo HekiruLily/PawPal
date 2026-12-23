@@ -10,6 +10,10 @@ import {
   resetPassword,
   isFirebaseConfigured,
 } from '../api/authApi';
+import { AppState } from 'react-native';
+import { groomerApi } from '../api/groomerApi';
+import { notificationApi } from '../api/notificationApi';
+import { prepareList, type ListPreviews } from '../api/previewCache';
 import { prepareCustomerHome } from '../api/appointmentApi';
 import { observeServices } from '../api/serviceApi';
 import type { AuthUser } from '../api/authApi';
@@ -18,6 +22,7 @@ import { errorMessage } from '../utils/errors';
 
 type AuthState = {
   user: AuthUser | null;
+  listPreviews?: ListPreviews;
   takeHome?: ReturnType<typeof prepareCustomerHome>['take'];
   loading: boolean;
   error: string;
@@ -34,6 +39,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const listPreviews = React.useMemo<ListPreviews | undefined>(
+    () => (user ? new Map() : undefined),
+    [user],
+  );
+  useEffect(() => {
+    if (!user || !listPreviews) return;
+    const timer = setTimeout(() => {
+      if (AppState.currentState !== 'active') return;
+      const owner = user.uid + ':' + user.role;
+      if (user.role === 'manager') {
+        prepareList(listPreviews, groomerApi.list, owner + ':manager');
+      } else if (user.role === 'customer') {
+        prepareList(listPreviews, notificationApi.list, owner + ':notifications');
+      }
+    }, 500);
+    const subscription = AppState.addEventListener('change', state => {
+      if (state !== 'active') {
+        clearTimeout(timer);
+        listPreviews.clear();
+      }
+    });
+    return () => {
+      clearTimeout(timer);
+      listPreviews.clear();
+      subscription.remove();
+    };
+  }, [listPreviews, user]);
   const preview = React.useRef<ReturnType<typeof prepareCustomerHome> | null>(
     null,
   );
@@ -110,6 +142,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     <AuthContext.Provider
       value={{
         user,
+        listPreviews,
         takeHome: preview.current?.take,
         loading,
         error,

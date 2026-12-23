@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Alert, FlatList, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { GroomerAvatar } from '../components/GroomerAvatar';
+import { PREVIEW_FRESH_MS } from '../hooks/useApiData';
 import { useGroomers } from '../hooks/useGroomers';
 import { useImageUpload } from '../hooks/useImageUpload';
 import { useToast } from '../context/ToastContext';
@@ -19,13 +20,25 @@ import { errorMessage, isNetworkFailure } from '../utils/errors';
 import { searchText } from '../utils/validators';
 
 export function ManageGroomersScreen() {
-  const data = useGroomers();
+  const data = useGroomers(true, PREVIEW_FRESH_MS);
   const image = useImageUpload();
   const { showSuccess } = useToast();
   const [form, setForm] = useState<Partial<Groomer> | null>(null);
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const keyword = searchText(query);
+  const rows = React.useMemo(
+    () =>
+      keyword
+        ? data.items.filter(item =>
+            searchText(
+              `${item.name} ${item.title} ${item.specialties}`,
+            ).includes(keyword),
+          )
+        : data.items,
+    [data.items, keyword],
+  );
   const running = useRef(false);
   const live = useRef(true);
   useEffect(() => {
@@ -117,11 +130,9 @@ export function ManageGroomersScreen() {
         }
       />
       <FlatList
-        data={data.items.filter(item =>
-          searchText(`${item.name} ${item.title} ${item.specialties}`).includes(
-            searchText(query),
-          ),
-        )}
+        data={rows}
+        initialNumToRender={3}
+        maxToRenderPerBatch={3}
         keyExtractor={item => String(item.gid)}
         contentContainerStyle={ui.managerContent}
         refreshing={data.loading}
@@ -157,44 +168,7 @@ export function ManageGroomersScreen() {
         }
         renderItem={({ item }) => (
           <View style={styles.card}>
-            <View style={ui.row}>
-              <GroomerAvatar
-                groomer={item}
-                size={44}
-                initials={item.name
-                  .split(' ')
-                  .map(part => part[0])
-                  .slice(-2)
-                  .join('')}
-              />
-              <View style={ui.grow}>
-                <Text style={ui.heading}>{item.name}</Text>
-                <Text style={ui.meta}>
-                  {item.title || 'Chăm sóc thú cưng'} ·{' '}
-                  {item.experienceYears || 0} năm kinh nghiệm
-                </Text>
-                <View style={styles.tags}>
-                  {(item.specialties || '')
-                    .split(/[,;]+/)
-                    .filter(Boolean)
-                    .map(tag => (
-                      <Text key={tag} style={styles.tag}>
-                        {tag.trim()}
-                      </Text>
-                    ))}
-                </View>
-              </View>
-            </View>
-            <View style={ui.between}>
-              <Text style={styles.status}>
-                {item.acceptingAppointments !== false
-                  ? 'Đang nhận lịch'
-                  : 'Tạm ngưng'}
-              </Text>
-              <Text style={ui.meta}>
-                {item.upcomingAppointmentCount || 0} lịch sắp tới
-              </Text>
-            </View>
+            <StaffInfo item={item} />
             <View style={styles.actions}>
               <ActionButton
                 title={
@@ -275,6 +249,51 @@ export function ManageGroomersScreen() {
     </SafeAreaView>
   );
 }
+const StaffInfo = React.memo(function StaffInfoView({ item }: { item: Groomer }) {
+  return (
+    <>
+      <View style={ui.row}>
+        <GroomerAvatar
+          groomer={item}
+          size={44}
+          initials={item.name
+            .split(' ')
+            .map(part => part[0])
+            .slice(-2)
+            .join('')}
+        />
+        <View style={ui.grow}>
+          <Text style={ui.heading}>{item.name}</Text>
+          <Text style={ui.meta}>
+            {item.title || 'Chăm sóc thú cưng'} · {item.experienceYears || 0}{' '}
+            năm kinh nghiệm
+          </Text>
+          <View style={styles.tags}>
+            {(item.specialties || '')
+              .split(/[,;]+/)
+              .filter(Boolean)
+              .map(tag => (
+                <Text key={tag} style={styles.tag}>
+                  {tag.trim()}
+                </Text>
+              ))}
+          </View>
+        </View>
+      </View>
+      <View style={ui.between}>
+        <Text style={styles.status}>
+          {item.acceptingAppointments !== false
+            ? 'Đang nhận lịch'
+            : 'Tạm ngưng'}
+        </Text>
+        <Text style={ui.meta}>
+          {item.upcomingAppointmentCount || 0} lịch sắp tới
+        </Text>
+      </View>
+    </>
+  );
+});
+
 const styles = StyleSheet.create({
   card: { ...ui.card, borderRadius: 15, padding: 12 },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 5 },

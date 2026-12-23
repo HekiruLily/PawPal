@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import { backendRevision } from '../api/previewCache';
+import { backendRevision, type Preview } from '../api/previewCache';
 import { storeDate } from '../utils/appointments';
 import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
@@ -8,27 +8,45 @@ import { errorMessage } from '../utils/errors';
 
 export const PREVIEW_FRESH_MS = 15000;
 
+function fresh<T>(
+  entry: Preview<T> | undefined,
+  ttl: number,
+): entry is Preview<T> {
+  if (!entry || entry.revision !== backendRevision) return false;
+  const age = Date.now() - entry.at;
+  return age >= 0 && age < ttl && storeDate(new Date(entry.at)) === storeDate();
+}
+
 // Refresh server screens on focus and discard late responses after account changes.
 export function useApiData<T>(
   load: () => Promise<T>,
   key = '',
   initialData: T | null = null,
   freshForMs = 0,
+  reuseOnRemount = false,
 ) {
-  const { user } = useAuth();
+  const { user, listPreviews } = useAuth();
+  const shared = reuseOnRemount && user && freshForMs ? listPreviews : null;
   const owner = `${user?.uid}:${user?.role}`;
   const scope = `${owner}:${key}`;
   const [snapshot, setSnapshot] = useState<{
     scope: string;
     data: T | null;
     error: string;
-  }>({ scope, data: initialData, error: '' });
-  const [loading, setLoading] = useState(true);
-  const lifecycle = useRef({ generation: 0, active: false, scope: '' });
-  // Local to this mounted screen. At most three keys (7, 30, all).
-  const cache = useRef(
-    new Map<string, { data: T; at: number; revision: number }>(),
+  }>(() => {
+    // Start with a valid session preview to avoid mounting the loader first.
+    const entry = shared?.get(load)?.get(scope) as Preview<T> | undefined;
+    return {
+      scope,
+      data: fresh(entry, freshForMs) ? entry.data : initialData,
+      error: '',
+    };
+  });
+  const [loading, setLoading] = useState(
+    () => !fresh(shared?.get(load)?.get(scope), freshForMs),
   );
+  const lifecycle = useRef({ generation: 0, active: false, scope: '' });
+  const cache = useRef(new Map<string, Preview<T>>());
   const cacheOwner = useRef(owner);
   const loader = useRef(load);
   loader.current = load;
@@ -51,7 +69,12 @@ export function useApiData<T>(
     try {
       const value = await loader.current();
       if (state.generation === current) {
-        if (freshForMs > 0 && revision === backendRevision)
+        if (
+          freshForMs > 0 &&
+          revision === backendRevision &&
+          AppState.currentState !== 'background' &&
+          AppState.currentState !== 'inactive'
+        )
           cache.current.set(requestScope, { data: value, at, revision });
         setSnapshot({ scope: requestScope, data: value, error: '' });
       }
@@ -71,21 +94,24 @@ export function useApiData<T>(
   useFocusEffect(
     useCallback(() => {
       const state = lifecycle.current;
+      if (shared) {
+        // A stable loader always returns the same type for this list.
+        const existing = shared.get(loader.current);
+        if (existing?.size) cache.current = existing as Map<string, Preview<T>>;
+        else {
+          cache.current = new Map();
+          shared.set(loader.current, cache.current);
+        }
+      }
       const entries = cache.current;
       if (cacheOwner.current !== owner || !freshForMs) entries.clear();
       cacheOwner.current = owner;
       state.scope = scope;
       state.active = true;
       const entry = entries.get(scope);
-      const age = entry ? Date.now() - entry.at : -1;
       let refresh: ReturnType<typeof setTimeout> | undefined;
-      if (
-        entry &&
-        entry.revision === backendRevision &&
-        age >= 0 &&
-        age < freshForMs &&
-        storeDate(new Date(entry.at)) === storeDate()
-      ) {
+      if (fresh(entry, freshForMs)) {
+        const age = Date.now() - entry.at;
         setSnapshot(previous =>
           previous.scope === scope && previous.data === entry.data
             ? previous
@@ -118,7 +144,7 @@ export function useApiData<T>(
         state.active = false;
         state.generation++;
       };
-    }, [freshForMs, owner, reload, scope]),
+    }, [freshForMs, owner, reload, scope, shared]),
   );
   return {
     data: snapshot.scope === scope ? snapshot.data : null,

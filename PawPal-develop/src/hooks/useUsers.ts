@@ -1,7 +1,13 @@
 import { managerApi } from '../api/managerApi';
-import { useApiData } from './useApiData';
+import { PREVIEW_FRESH_MS, useApiData } from './useApiData';
 
 export function useUsers() {
-  const result = useApiData(managerApi.listUsers);
+  const result = useApiData(
+    managerApi.listUsers,
+    'users',
+    null,
+    PREVIEW_FRESH_MS,
+    true,
+  );
   return { ...result, items: result.data || [] };
 }

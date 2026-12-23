@@ -13,10 +13,17 @@ import { ui } from '../theme';
 export function ManageUsersScreen({ navigation }: RootScreenProps<'Users'>) {
   const [query, setQuery] = useState('');
   const data = useUsers();
-  const rows = (data.data || []).filter(item =>
-    searchText(
-      `${item.name} ${item.username} ${item.email} ${item.phoneNumber}`,
-    ).includes(searchText(query)),
+  const keyword = searchText(query);
+  const rows = React.useMemo(
+    () =>
+      keyword
+        ? data.items.filter(item =>
+            searchText(
+              `${item.name} ${item.username} ${item.email} ${item.phoneNumber}`,
+            ).includes(keyword),
+          )
+        : data.items,
+    [data.items, keyword],
   );
   return (
     <SafeAreaView edges={['top', 'bottom']} style={ui.screen}>
@@ -33,6 +40,8 @@ export function ManageUsersScreen({ navigation }: RootScreenProps<'Users'>) {
       />
       <FlatList
         data={rows}
+        refreshing={data.loading && !!data.data}
+        onRefresh={data.reload}
         keyExtractor={item => String(item.uid)}
         contentContainerStyle={ui.managerContent}
         ListHeaderComponent={
@@ -55,16 +64,22 @@ export function ManageUsersScreen({ navigation }: RootScreenProps<'Users'>) {
             <EmptyState message="Không tìm thấy khách hàng." />
           ) : null
         }
-        renderItem={({ item }) => (
-          <View style={ui.managerCard}>
-            <Text style={ui.heading}>{item.name || item.username}</Text>
-            <Text style={ui.meta}>{item.email || 'Chưa có email'}</Text>
-            <Text style={ui.meta}>
-              {item.phoneNumber || 'Chưa có số điện thoại'}
-            </Text>
-          </View>
-        )}
+        renderItem={({ item }) => <CustomerRow item={item} />}
       />
     </SafeAreaView>
   );
 }
+
+const CustomerRow = React.memo(function CustomerRowView({
+  item,
+}: {
+  item: ReturnType<typeof useUsers>['items'][number];
+}) {
+  return (
+    <View style={ui.managerCard}>
+      <Text style={ui.heading}>{item.name || item.username}</Text>
+      <Text style={ui.meta}>{item.email || 'Chưa có email'}</Text>
+      <Text style={ui.meta}>{item.phoneNumber || 'Chưa có số điện thoại'}</Text>
+    </View>
+  );
+});

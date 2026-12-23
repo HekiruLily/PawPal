@@ -73,14 +73,20 @@ public class CatalogService {
     public List<Map<String, Object>> publicGroomers(String query) {
         return groomers(false, query);
     }
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public List<Map<String, Object>> groomers(boolean manager, String query) {
         String q = com.cpt202.appointment_system.Utils.TextUtil.search(query);
         Map<Integer, Long> upcoming = new HashMap<>();
+        List<Groomer> staff;
         if (manager) {
-            for (Object[] count : appointments.countUpcomingByGroomer(java.sql.Timestamp.from(Instant.now())))
-                upcoming.put(((Number)count[0]).intValue(), ((Number)count[1]).longValue());
-        }
-        return (manager ? groomers.findAll() : groomers.acceptingStaff()).stream()
+            staff = new ArrayList<>();
+            for (Object[] row : appointments.staffWithUpcomingCounts(java.sql.Timestamp.from(Instant.now()))) {
+                Groomer member = (Groomer) row[0];
+                staff.add(member);
+                upcoming.put(member.getGid(), ((Number) row[1]).longValue());
+            }
+        } else staff = groomers.acceptingStaff();
+        return staff.stream()
                 .filter(g -> com.cpt202.appointment_system.Utils.TextUtil.search(g.getName() + " " + g.getTitle() + " " + g.getSpecialties()).contains(q)).map(g -> {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("gid", g.getGid()); m.put("name", g.getName()); m.put("gender", g.getGender()); m.put("rank", g.getRank());

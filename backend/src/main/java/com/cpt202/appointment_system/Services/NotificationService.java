@@ -20,6 +20,16 @@ public class NotificationService {
         n.setCreatedAt(Instant.now()); notifications.save(n);
     }
     public List<Notification> list(User user) { return notifications.findByUserIdOrderByCreatedAtDesc(user.getUid()); }
+    public record Page(List<Notification> items, Long nextBefore) {}
+    public Page page(User user, int limit, Long before) {
+        if (limit < 1 || limit > 50 || (before != null && before <= 0))
+            throw new ApiException(400, "Tham số phân trang không hợp lệ.");
+        List<Notification> rows = notifications.page(user.getUid(), before,
+                org.springframework.data.domain.PageRequest.of(0, limit + 1));
+        return rows.size() > limit
+                ? new Page(rows.subList(0, limit), rows.get(limit - 1).getId())
+                : new Page(rows, null);
+    }
     @Transactional
     public Notification read(User user, Long id) {
         Notification n = notifications.findById(id).orElseThrow(() -> new ApiException(404, "Không tìm thấy thông báo."));

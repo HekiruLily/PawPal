@@ -42,7 +42,12 @@ public class UserController {
     @org.springframework.web.bind.annotation.PutMapping("/api/profile") @org.springframework.web.bind.annotation.ResponseBody
     public Result<?> profile(@RequestBody User input, HttpSession session) { return Result.success(catalog.profile(sessions.customer(session), input), "OK"); }
     @GetMapping("/api/notifications") @org.springframework.web.bind.annotation.ResponseBody
-    public Result<?> notifications(HttpSession session) { return Result.success(notifications.list(sessions.customer(session)), "OK"); }
+    public Result<?> notifications(HttpSession session, @RequestParam(required = false) Integer limit,
+                                   @RequestParam(required = false) Long before) {
+        User customer = sessions.customer(session);
+        if (limit == null && before == null) return Result.success(notifications.list(customer), "OK");
+        return Result.success(notifications.page(customer, limit == null ? 20 : limit, before), "OK");
+    }
     @PostMapping("/api/notifications/{id}/read") @org.springframework.web.bind.annotation.ResponseBody
     public Result<?> read(@org.springframework.web.bind.annotation.PathVariable Long id, HttpSession session) { return Result.success(notifications.read(sessions.customer(session), id), "OK"); }
     @PostMapping("/api/uploads") @org.springframework.web.bind.annotation.ResponseBody
