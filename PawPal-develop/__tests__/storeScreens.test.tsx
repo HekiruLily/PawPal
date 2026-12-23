@@ -1,4 +1,5 @@
 import React from 'react';
+import { invalidatePreviews } from '../src/api/previewCache';
 import { validBookingDate, storeDate } from '../src/utils/appointments';
 import { Animated, Linking, AppState, AppStateStatus } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
@@ -25,10 +26,14 @@ let mockReduced = false;
 jest.mock('../src/hooks/useReducedMotion', () => ({
   useReducedMotion: () => mockReduced,
 }));
+let mockPreviews: import('../src/api/previewCache').ListPreviews | undefined;
 let mockFocused = true;
 let mockRole = 'customer';
 jest.mock('../src/context/AuthContext', () => ({
-  useAuth: () => ({ user: { uid: 'qa', role: mockRole } }),
+  useAuth: () => ({
+    user: { uid: 'qa', role: mockRole },
+    listPreviews: mockPreviews,
+  }),
 }));
 jest.mock('@react-navigation/native', () => ({
   useFocusEffect: (effect: () => void) =>
@@ -87,12 +92,46 @@ const field = (label: string) =>
     .props;
 afterEach(() => {
   act(() => tree?.unmount());
+  mockPreviews = undefined;
   mockFocused = true;
   mockReduced = false;
   mockRole = 'customer';
   jest.restoreAllMocks();
   jest.clearAllMocks();
 });
+it('reuses a store read across manager editors until a write', async () => {
+  mockRole = 'manager';
+  mockPreviews = new Map();
+  await render(ManageStoreScreen);
+  act(() => tree.unmount());
+  await render(WorkingHoursScreen);
+  act(() => tree.unmount());
+  await render(StoreClosureScreen);
+  expect(request).toHaveBeenCalledTimes(1);
+  act(() => tree.unmount());
+  invalidatePreviews();
+  await render(WorkingHoursScreen);
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it('blocks saving an old closure after a foreground refresh', async () => {
+  mockRole = 'manager';
+  const events = jest.spyOn(AppState, 'addEventListener');
+  const date = storeDate(new Date(Date.now() + 86400000));
+  const current = { ...store, closures: { [date]: 'Off' } };
+  await render(StoreClosureScreen, current);
+  act(() => button('Sửa').onPress());
+  request.mockResolvedValue({ ...current, version: store.version + 1 });
+  await act(async () => {
+    for (const [, listener] of events.mock.calls) {
+      listener('background');
+      listener('active');
+    }
+  });
+  expect(button('Lưu ngày nghỉ').disabled).toBe(true);
+  expect(field('Lý do').value).toBe('Off');
+});
+
 it('opens the phone dialer with the store hotline', async () => {
   const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
   await render(StoreDetailScreen);
@@ -228,6 +267,34 @@ const paid = {
     groomerName: 'Mai',
   },
 };
+it('shares a paid invoice with the review screen until a write', async () => {
+  mockPreviews = new Map();
+  await render(InvoiceScreen, paid);
+  act(() => tree.unmount());
+  await render(ServiceReviewScreen, paid);
+  expect(request).toHaveBeenCalledTimes(1);
+  act(() => tree.unmount());
+  invalidatePreviews();
+  await render(InvoiceScreen, { ...paid, canReview: false });
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(actions()).not.toContain('Đánh giá dịch vụ');
+});
+it('does not reuse another appointment invoice', async () => {
+  mockPreviews = new Map();
+  await render(InvoiceScreen, paid);
+  act(() => tree.unmount());
+  request.mockResolvedValue({ paid: false });
+  await act(async () => {
+    tree = TestRenderer.create(
+      <InvoiceScreen
+        route={{ params: { appointment: { ...appointment, aid: 19 } } } as any}
+        navigation={{ goBack: jest.fn() } as any}
+      />,
+    );
+  });
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(actions()).not.toContain('Đánh giá dịch vụ');
+});
 const actions = () =>
   tree.root.findAllByType(ActionButton).map(el => el.props.title);
 it('hides the review action on a historical booking without payment', async () => {

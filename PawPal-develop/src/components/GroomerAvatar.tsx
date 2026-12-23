@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Thumbnail } from './Thumbnail';
+import { StyleSheet, Text, View } from 'react-native';
 import type { Groomer } from '../api/groomerApi';
 import { colors, ui } from '../theme';
 
@@ -15,7 +16,8 @@ export function GroomerAvatar({ groomer, size, initials }: Props) {
   const shape = { width: size, height: size, borderRadius: size / 2 };
   if (uri?.startsWith('https://res.cloudinary.com/') && uri !== failedUrl) {
     return (
-      <Image
+      <Thumbnail
+        size={180}
         source={{ uri }}
         accessibilityLabel={`Ảnh nhân viên ${groomer.name}`}
         style={shape}

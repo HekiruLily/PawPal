@@ -37,6 +37,8 @@ export function ManageUsersScreen({ navigation }: RootScreenProps<'Users'>) {
       />
       <FlatList
         data={data.items}
+        refreshing={data.loading && !!data.data}
+        onRefresh={data.reload}
         keyExtractor={item => String(item.uid)}
         contentContainerStyle={ui.managerContent}
         ListHeaderComponent={

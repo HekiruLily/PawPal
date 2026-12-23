@@ -92,7 +92,7 @@ jest.mock('../src/api/profileApi', () => ({
   },
 }));
 jest.mock('../src/hooks/useApiData', () => ({
-  useApiData: (load: () => Promise<unknown>, key = '') => /^(manager-pet|customers?|customer-pets|customer-form):/.test(key) ||
+  useApiData: (load: () => Promise<unknown>, key = '') => key === 'users' || /^(manager-pet|customers?|customer-pets|customer-form):/.test(key) ||
     (mockDashboardUsesApi && ['7', '30', 'all'].includes(key))
     ? jest.requireActual('../src/hooks/useApiData').useApiData(load, key)
     : ({

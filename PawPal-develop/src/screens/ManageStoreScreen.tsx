@@ -11,7 +11,7 @@ import {
 } from '../components/StorePage';
 import { FormField } from '../components/FormField';
 import { ActionButton } from '../components/ActionButton';
-import { useStore, useSaveChanges } from '../hooks/useStore';
+import { useManagerStore, useSaveChanges } from '../hooks/useStore';
 import { useImageUpload } from '../hooks/useImageUpload';
 import { storeApi, StoreInfo } from '../api/storeApi';
 import { ROUTES } from '../navigation/routes';
@@ -21,7 +21,7 @@ import { ui, colors } from '../theme';
 export function ManageStoreScreen({
   navigation,
 }: RootScreenProps<'ManageStore'>) {
-  const state = useStore(null),
+  const state = useManagerStore(),
     upload = useImageUpload(),
     mutation = useSaveChanges();
   const [draft, setDraft] = useState<StoreInfo | null>(null);

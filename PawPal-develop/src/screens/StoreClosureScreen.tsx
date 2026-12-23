@@ -7,7 +7,7 @@ import { StorePage, storeStyles } from '../components/StorePage';
 import { closures } from '../utils/store';
 import { dateLabel, storeDate, validBookingDate } from '../utils/appointments';
 import { storeApi } from '../api/storeApi';
-import { useStore, useSaveChanges } from '../hooks/useStore';
+import { useManagerStore, useSaveChanges } from '../hooks/useStore';
 import type { RootScreenProps } from '../navigation/types';
 import { ui } from '../theme';
 
@@ -15,15 +15,18 @@ export function StoreClosureScreen({
   navigation,
   route,
 }: RootScreenProps<'StoreClosure'>) {
-  const state = useStore(route.params?.store ?? null),
+  const state = useManagerStore(route.params?.store ?? null),
     s = state.data,
     mutation = useSaveChanges();
   const [date, setDate] = useState(storeDate());
   const [reason, setReason] = useState('');
   const [editing, setEditing] = useState<string>();
+  const [editVersion, setEditVersion] = useState<number>();
+  const stale = editVersion !== undefined && editVersion !== s?.version;
   const days = s ? closures(s) : [];
   function reset() {
     setEditing(undefined);
+    setEditVersion(undefined);
     setReason('');
     setDate(storeDate());
   }
@@ -52,6 +55,7 @@ export function StoreClosureScreen({
                   onPress={() => {
                     setDate(d);
                     setEditing(d);
+                    setEditVersion(s.version);
                     setReason(s.closures[d]);
                   }}
                 />
@@ -96,13 +100,21 @@ export function StoreClosureScreen({
         onChangeText={setReason}
         maxLength={160}
       />
+      {stale ? (
+        <Text style={ui.error} accessibilityRole="alert">
+          Lịch cửa hàng đã thay đổi. Hãy tải lại trước khi sửa ngày nghỉ.
+        </Text>
+      ) : null}
       {mutation.error ? <Text style={ui.error}>{mutation.error}</Text> : null}
       <ActionButton
         title={editing ? 'Lưu ngày nghỉ' : 'Thêm ngày nghỉ'}
-        disabled={state.refreshing || !reason.trim() || !validBookingDate(date)}
+        disabled={
+          stale || state.refreshing || !reason.trim() || !validBookingDate(date)
+        }
         loading={mutation.busy}
         onPress={() =>
           s &&
+          !stale &&
           validBookingDate(date) &&
           reason.trim() &&
           mutation.save(

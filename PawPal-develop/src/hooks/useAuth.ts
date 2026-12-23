@@ -2,18 +2,25 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth as useAuthContext } from '../context/AuthContext';
 import { errorMessage } from '../utils/errors';
 
+// Reuse only SDK configuration, never a selected account or token.
+let configuredClient: string | undefined;
 async function selectGoogleAccount(webClientId: string) {
-  const { GoogleSignin, statusCodes }: typeof import('@react-native-google-signin/google-signin') =
-    require('@react-native-google-signin/google-signin');
+  const {
+    GoogleSignin,
+    statusCodes,
+  }: typeof import('@react-native-google-signin/google-signin') = require('@react-native-google-signin/google-signin');
   try {
     await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
-    GoogleSignin.configure({ webClientId });
+    if (configuredClient !== webClientId)
+      GoogleSignin.configure({ webClientId });
     const result = await GoogleSignin.signIn();
+    configuredClient = webClientId;
     if (result.type === 'cancelled') return null;
     // Keep the Firebase session only, so users can switch accounts next time.
     await GoogleSignin.signOut();
     if (result.data.idToken) return result.data.idToken;
   } catch (reason) {
+    configuredClient = undefined;
     const code = (reason as { code?: string })?.code;
     if (code === statusCodes.SIGN_IN_CANCELLED) return null;
     if (code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {

@@ -48,18 +48,27 @@ function TabItem({
   onPress: () => void;
   onLongPress: () => void;
 }) {
-  const selection = useRef(new Animated.Value(focused ? 1 : 0)).current;
+  const [selection] = React.useState(() => new Animated.Value(focused ? 1 : 0));
+  const previous = useRef(focused);
   const booking = name === 'Booking';
   useEffect(() => {
+    if (booking) return;
+    const changed = previous.current !== focused;
+    previous.current = focused;
+    if (reduced) {
+      selection.setValue(focused ? 1 : 0);
+      return;
+    }
+    if (!changed) return;
     const animation = Animated.timing(selection, {
       toValue: focused ? 1 : 0,
-      duration: reduced ? 0 : 200,
+      duration: 200,
       easing: Easing.bezier(0.25, 0.1, 0.25, 1),
       useNativeDriver: true,
     });
     animation.start();
     return () => animation.stop();
-  }, [focused, reduced, selection]);
+  }, [booking, focused, reduced, selection]);
   const color = booking ? colors.on : focused ? colors.navMark : colors.muted;
   return (
     <Pressable

@@ -129,8 +129,7 @@ export const managerApi = {
       {},
       true,
     ) as Promise<ReportData>,
-  listUsers: () =>
-    backendRequest('/maintain/api/users', {}, true) as Promise<UserSummary[]>,
+  listUsers: (): Promise<UserSummary[]> => managerApi.searchUsers('', false),
   searchUsers: (q: string, archived = false) =>
     backendRequest(
       `/maintain/api/users?q=${encodeURIComponent(q)}${

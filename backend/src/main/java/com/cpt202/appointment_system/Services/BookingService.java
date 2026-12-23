@@ -84,7 +84,7 @@ public class BookingService {
 
     private Preview preparePreview(User user, LocalDate date, BookingForm form) {
         require(date != null && !date.isBefore(LocalDate.now(ApiViews.ZONE)), "Ngày phải từ hôm nay trở đi.");
-        if (user.getFirebaseUid() == null || form.getEditingAid() != null)
+        if (user.getFirebaseUid() == null)
             return new Preview(firebase.prepare(user, form), null);
         // One fresh SQL snapshot on the request thread while RTDB loads the pet and prices.
         // This is a preview only. Submit still validates under the store, staff and pet locks.
@@ -101,7 +101,7 @@ public class BookingService {
         var prepared = preview.selection();
         Integer editing = form.getEditingAid();
         if (editing != null) {
-            Appointment original = appointments.findById(editing)
+            Appointment original = Optional.ofNullable(appointments.withDetails(editing))
                     .orElseThrow(() -> new ApiException(404, "Không tìm thấy lịch hẹn."));
             checkEditable(user, original, form);
         }
@@ -236,7 +236,7 @@ public class BookingService {
             // With auto-assignment only an entirely empty window skips the schedule read.
             if (linkedPet.getPid() != null && prepared.services().size() == 2 && form.getFirebaseServiceIds().size() == 1)
                 linkedService = services.linkedWhenFree(form.getFirebaseServiceIds().get(0), form.getGroomerId(),
-                        linkedPet.getPid(), from, to, now).orElse(null);
+                        linkedPet.getPid(), from, to, now, null).orElse(null);
             existing = linkedService == null ? appointments.findSchedule(from, to, now) : List.of();
             if (available(staff, existing, form.getGroomerId(), linkedPet.getPid(), previewStart, previewEnd, preview.get(0).isVeterinary(), null) == null)
                 throw new ApiException(409, "Khung giờ không còn nhân viên phù hợp hoặc thú cưng đã có lịch.");
@@ -273,18 +273,40 @@ public class BookingService {
         user = lockBookingCustomer(user.getUid());
         Store store = stores.lockForBooking();
         List<Groomer> staff = lockStaff(form.getGroomerId());
-        Appointment a = locked(id);
+        Appointment same = null;
+        if (prepared != null && form.getGroomerId() != null
+                && !entities.getEntityManagerFactory().getPersistenceUnitUtil()
+                        .isLoaded(entities.getReference(Appointment.class, id))) {
+            same = appointments.lockForReschedule(id, user.getUid(), form.getGroomerId(),
+                    user.getFirebaseUid() + "/" + form.getFirebasePetId());
+        }
+        Appointment a = same != null ? same : locked(id);
         checkEditable(user, a, form);
-        List<ServiceType> synced = firebase.selection(user, form, prepared);
-        firebaseBookings.releaseAfterCommit(a.getFirebaseLockKey()); a.setFirebaseLockKey(firebaseLock);
+        // Once staff and pet are locked, a single service lookup can also prove
+        // the new window is free. The current appointment may overlap itself.
+        Pet linkedPet = same != null ? same.getPet() : prepared == null ? null : firebase.lockPet(user, form);
+        ServiceType linkedService = null;
+        if (linkedPet != null && linkedPet.getPid() != null && form.getGroomerId() != null
+                && prepared.services().size() == 2 && form.getFirebaseServiceIds().size() == 1) {
+            List<AppointmentItem> preview = pricedItems(firebase.preview(form, prepared));
+            checkQuote(form, preview);
+            Instant from = validTime(store, form.getStartTime(), duration(preview));
+            Instant to = from.plusSeconds(duration(preview) * 60L);
+            linkedService = services.linkedWhenFree(form.getFirebaseServiceIds().get(0), form.getGroomerId(),
+                    linkedPet.getPid(), Timestamp.from(from), Timestamp.from(to), Timestamp.from(Instant.now()), id).orElse(null);
+        }
+        List<ServiceType> synced = firebase.selection(user, form, prepared, linkedPet, linkedService);
         Pet pet = ownedPet(user, form.getPetId(), prepared == null);
         List<AppointmentItem> items = synced == null ? selection(form.getServiceIds(), true) : pricedItems(synced);
         checkQuote(form, items);
         Instant start = validTime(store, form.getStartTime(), duration(items));
         Instant end = start.plusSeconds(duration(items) * 60L);
-        Groomer g = available(staff, appointments.findSchedule(Timestamp.from(start), Timestamp.from(end), Timestamp.from(Instant.now())),
-                form.getGroomerId(), pet.getPid(), start, end, items.get(0).isVeterinary(), a.getAid());
+        List<ScheduleEntry> existing = linkedService != null ? List.of()
+                : appointments.findSchedule(Timestamp.from(start), Timestamp.from(end), Timestamp.from(Instant.now()));
+        Groomer g = available(staff, existing, form.getGroomerId(), pet.getPid(), start, end, items.get(0).isVeterinary(), a.getAid());
         if (g == null) throw new ApiException(409, "Khung giờ không còn trống.");
+        // Mutate only after schedule reads so Hibernate cannot flush a partial edit.
+        firebaseBookings.releaseReplacedGuard(a.getFirebaseLockKey(), firebaseLock); a.setFirebaseLockKey(firebaseLock);
         a.setPet(pet); a.setPetName(pet.getName()); a.setGroomer(g);
         a.setStartTime(Timestamp.from(start)); a.setFinishTime(Timestamp.from(end)); applyItems(a, items);
         a.setEditCount(1); appointments.flush(); notifications.changed(a); return ApiViews.appointment(a);
@@ -665,7 +687,7 @@ public class BookingService {
                 .sorted(Comparator.comparing(Groomer::getGid)).filter(g -> busy.stream().noneMatch(a -> a.groomerId().equals(g.getGid()))).findFirst().orElse(null);
     }
     private void applyItems(Appointment a, List<AppointmentItem> items) {
-        a.getItems().clear(); a.getItems().addAll(items);
+        if (!a.getItems().equals(items)) { a.getItems().clear(); a.getItems().addAll(items); }
         a.setServiceType(services.getReferenceById(items.get(0).getServiceId()));
         Map<String, Object> t = totals(items); a.setSubtotal((Long)t.get("subtotal")); a.setDiscount((Long)t.get("discount"));
         a.setTotalprice(((Long)t.get("totalPrice")).doubleValue()); a.setDurationMinutes(duration(items));
