@@ -90,7 +90,8 @@ public class ManagerCustomerService {
     }
 
     public BookingService.CustomerHistory history(int uid, int page, int size) {
-        return booking.customerHistory(customer(uid).getUid(), page, size);
+        if (!users.existsByUidAndType(uid, 0)) throw notFound();
+        return booking.customerHistory(uid, page, size);
     }
 
     public Detail create(User manager, ManagerCustomerForm form) {

@@ -151,6 +151,9 @@ class ManagerCustomerIntegrationTest {
                 .andExpect(jsonPath("$.data.items.length()").value(1))
                 .andExpect(jsonPath("$.data.hasNext").value(false));
         mvc.perform(get(path + "/appointments").param("size", "51").session(session(manager))).andExpect(status().isBadRequest());
+        mvc.perform(get("/maintain/api/users/" + manager.getUid() + "/appointments").session(session(manager)))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(path + "/appointments").session(session(customer))).andExpect(status().isForbidden());
         mvc.perform(get("/Appointment/api/appointments").session(session(customer)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(3));
         ApiException error = assertThrows(ApiException.class, () -> booking.create(customer, form(own, groomer, service)));

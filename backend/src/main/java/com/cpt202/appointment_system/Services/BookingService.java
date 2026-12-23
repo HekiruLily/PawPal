@@ -569,6 +569,8 @@ public class BookingService {
 
     public record CustomerHistory(List<Map<String, Object>> items, int page, int size, boolean hasNext) {}
 
+    // A single slice query fetches all associations required by ApiViews.
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public CustomerHistory customerHistory(int uid, int page, int size) {
         require(page >= 0 && page <= 100000 && size >= 1 && size <= 50, "Trang hoặc kích thước trang không hợp lệ.");
         var order = org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "startTime", "aid");
@@ -577,8 +579,18 @@ public class BookingService {
     }
 
     private User lockBookingCustomer(int uid) {
-        User user = users.lockByUid(uid).orElseThrow(() -> new ApiException(404, "Không tìm thấy khách hàng."));
-        entities.refresh(user, LockModeType.PESSIMISTIC_WRITE);
+        // Authentication can already have loaded this customer. Refresh under
+        // the lock in that case, otherwise fetch and lock in a single query.
+        User user = entities.getReference(User.class, uid);
+        if (entities.getEntityManagerFactory().getPersistenceUnitUtil().isLoaded(user)) {
+            try {
+                entities.refresh(user, LockModeType.PESSIMISTIC_WRITE);
+            } catch (javax.persistence.EntityNotFoundException missing) {
+                throw new ApiException(404, "Không tìm thấy khách hàng.");
+            }
+        } else {
+            user = users.lockByUid(uid).orElseThrow(() -> new ApiException(404, "Không tìm thấy khách hàng."));
+        }
         requireActiveBookingCustomer(user);
         return user;
     }

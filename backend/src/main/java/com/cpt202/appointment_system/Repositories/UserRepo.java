@@ -40,6 +40,7 @@ public interface UserRepo extends JpaRepository<User, Integer> {
     java.util.Optional<User> lockByEmail(String email);
     public List<User> findByType(Integer type);
     long countByType(Integer type);
+    boolean existsByUidAndType(Integer uid, Integer type);
 
     public List<User> findByUsernameContaining(String username);
 
