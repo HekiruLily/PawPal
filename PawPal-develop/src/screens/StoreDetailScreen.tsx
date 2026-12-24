@@ -22,6 +22,7 @@ export function StoreDetailScreen({
     s = state.data;
   const now = useStoreClock(state.reload);
   const days = s ? closures(s, now) : [];
+  const contact = s ? [s.phone, s.email].filter(Boolean).join(' · ') : '';
   const [error, setError] = useState('');
   async function open(url: string) {
     try {
@@ -41,8 +42,7 @@ export function StoreDetailScreen({
           {s.description ? <Text style={ui.body}>{s.description}</Text> : null}
           <Text style={ui.body}>
             {s.address || 'Chưa cập nhật địa chỉ'}
-            {'\n'}
-            {[s.phone, s.email].filter(Boolean).join(' · ')}
+            {contact ? `\n${contact}` : ''}
           </Text>
           <View style={ui.row}>
             {s.phone ? (
