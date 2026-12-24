@@ -124,8 +124,13 @@ export function ManageAppointmentsScreen({
       );
       return;
     }
+    const confirmTitles: Partial<Record<AppointmentStatus, string>> = {
+      confirmed: 'Xác nhận lịch hẹn?',
+      rejected: 'Từ chối lịch hẹn?',
+      cancelled: 'Hủy lịch hẹn?',
+    };
     Alert.alert(
-      `${statusLabels[status]}?`,
+      confirmTitles[status] || `${statusLabels[status]}?`,
       `Lịch ${item.reference || `PP-${item.aid}`} · ${item.petName}`,
       [
         { text: 'Quay lại', style: 'cancel' },
