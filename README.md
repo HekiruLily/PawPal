@@ -1,6 +1,6 @@
-# PawPal · Đặt lịch chăm sóc thú cưng
+# PawPal · Đặt lịch chăm sóc thú cưng 
 
-Nhánh [feature/pet-service-management](https://github.com/HekiruLily/PawPal/tree/feature/pet-service-management) chứa app React Native CLI viết bằng TypeScript và backend Spring Boot. Hướng dẫn này dành cho nhóm chạy bản Android debug trên Windows.
+Chứa app React Native CLI viết bằng TypeScript và backend Spring Boot. Hướng dẫn này dành cho nhóm chạy bản Android debug trên Windows.
 
 **Mỗi thành viên chạy backend và Metro trên máy mình.** Cả nhóm dùng chung MySQL online, Firebase và Cloudinary. Máy của chủ database có thể tắt. Khi dùng cấu hình online, bạn không cần Docker, MySQL local hay bản sao SQL.
 
@@ -35,7 +35,7 @@ Cần có một thiết bị ở trạng thái `device`. Nếu thấy `unauthori
 Chạy từ thư mục cha có đường dẫn ngắn, ví dụ `C:\Projects`. Nếu đã có bản sao dự án, xem mục 6.
 
 ```powershell
-git clone --branch feature/pet-service-management --single-branch https://github.com/HekiruLily/PawPal.git
+git clone --branch main --single-branch https://github.com/HekiruLily/PawPal.git
 Set-Location PawPal
 ```
 
