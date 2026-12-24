@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -78,7 +79,7 @@ public class UserController {
     public String ViewCustomerList_M(Model model) {
         List<User> users = userService.listAllCustomers_M();
         model.addAttribute("users", users);
-        return "manager/customerList";
+        return "MaintainUser";
     }
 
     // // No.i: Manager can search customer by name
@@ -90,6 +91,7 @@ public class UserController {
     // Manager can view customer detail
     @ManagerOnly
     @GetMapping("/manager/customerList/view")
+    @ResponseBody
     public Result<?> viewCustomer(@RequestParam Integer uid) {
         return userService.viewOneCustomer_M(uid);
     }
@@ -127,6 +129,7 @@ public class UserController {
     // TODO : Number
     // ZYH PBI NO.i Customer can search a groomer by name
     @GetMapping("/groomerList/search")
+    @ResponseBody
     public Result<?> getGroomerByName(@RequestParam String username) {
         return userService.searchGroomerByName_C(username);
     }
@@ -134,6 +137,7 @@ public class UserController {
 
     // ZYH PBI NO.iii Customer can edit his/her profile
     @PostMapping("/profile/edit")
+    @ResponseBody
     public Result<?> editProfile(@RequestBody User user) {
         return Result.success(catalog.profile(sessions.current(), user), "OK");
     }

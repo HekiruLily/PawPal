@@ -27,7 +27,7 @@ export function TopBar({
         </View>
       )}
       <View style={styles.heading}>
-        {subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}
+        {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
         <Text accessibilityRole="header" style={styles.title}>
           {title}
         </Text>

@@ -34,6 +34,10 @@ public class ApiExceptionHandler {
     public ResponseEntity<Result<?>> missing(Exception e) {
         return ResponseEntity.badRequest().body(Result.error("400", "Thiếu tham số hoặc tệp bắt buộc."));
     }
+    @ExceptionHandler(org.springframework.web.multipart.MultipartException.class)
+    public ResponseEntity<Result<?>> invalidMultipart() {
+        return ResponseEntity.badRequest().body(Result.error("400", "Yêu cầu tải tệp phải dùng multipart/form-data hợp lệ."));
+    }
     @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
     public ResponseEntity<Result<?>> uploadTooLarge(Exception e) {
         return ResponseEntity.status(413).body(Result.error("413", "Ảnh vượt giới hạn 5 MB."));

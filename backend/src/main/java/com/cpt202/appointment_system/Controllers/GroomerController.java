@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.cpt202.appointment_system.Common.Result;
@@ -51,12 +52,14 @@ public class GroomerController {
 
     @ManagerOnly
     @GetMapping("/manager/groomerList/view")
+    @ResponseBody
     public Result<?> viewGroomer_M(@RequestParam Integer gid){
         return groomerService.viewOneGroomer(gid);
     }
 
     @ManagerOnly
     @GetMapping("/manager/groomerList/search")
+    @ResponseBody
     public Result<?> searchGroomerById_M(@RequestParam Integer gid){
         return groomerService.searchGroomerByFullID_M(gid);
     }
@@ -68,8 +71,9 @@ public class GroomerController {
 
     @ManagerOnly
     @PostMapping("/manager/groomerList/edit")
-    public void editGrommer_M(@RequestBody Groomer groomer){
-        groomerService.editGroomer_M(groomer);
+    @ResponseBody
+    public Result<?> editGrommer_M(@RequestBody Groomer groomer){
+        return groomerService.editGroomer_M(groomer);
     }
 
     

@@ -311,7 +311,7 @@
                             <h2>Make appointment now!</h2>
                             <div class="divider mb-30"
                                 style="background-image: url(/assets/images/icons/divider-1.png);"></div>
-                                <form class="form" action="/Appointment/appoint" method="post" th:object="${appointmentForm}" onsubmit="return validateForm()">
+                                <form class="form" th:action="@{/Appointment/appoint}" method="post" th:object="${appointmentForm}" onsubmit="return validateForm()">
                                 <div class="row clearfix">
 
                                     <!--用户（有登录后删除）-->
@@ -325,18 +325,13 @@
                                     <div class="col-lg-12 col-md-12 col-sm-12 form-group">
                                         <i class="fal fa-paw-alt"></i>
                                         <label for="Pet">Your Pet :</label>&nbsp;&nbsp;&nbsp;&nbsp;
-                                        <select name="Pet" id="Pet" onchange="calculateSum()">
-                                            <option value="" selected disabled>Please select a pet</option>
-                                            <div th:each="pet: ${petList}">
-                                              <option th:value="${pet.getPid()}" th:data-size="${pet.getSize()}" th:field="*{pet}">
-                                                <p th:text="${pet.getName()}"></p>&nbsp;&nbsp;Size:&nbsp;<p
-                                                th:text="${pet.getSize()}"></p>
+                                        <select id="Pet" th:field="*{pet.pid}" onchange="calculateSum()" required>
+                                            <option value="">Please select a pet</option>
+                                            <option th:each="pet : ${petList}" th:value="${pet.pid}" th:data-size="${pet.size}"
+                                                th:text="|${pet.name} · ${pet.size}|">Pet</option>
+                                        </select>
 
-                                              </option>
-                                            </div>
-                                          </select>
-
-                                          <button onclick="start()" class="theme-btn btn-five">Add a Pet now</button>
+                                        <button type="button" onclick="start()" class="theme-btn btn-five">Add a Pet now</button>
                                           
                                     </div>
 
@@ -345,14 +340,11 @@
 
                                         <i class="fal fa-aws"></i>
                                         <label for="serviceType">Service Type :</label>&nbsp;&nbsp;&nbsp;&nbsp;
-                                        <select name="serviceType" id="serviceType" onchange="calculateSum()">
-                                            <option value="" selected disabled>Please select a service</option>
-                                            <div th:each="serviceType: ${serviceType}">
-                                              <option th:value="${serviceType.getSid()}" th:data-price="${serviceType.getBasicPrice()}" th:field="*{serviceType}">
-                                                <p th:text="${serviceType.getServiceName()}"></p>&nbsp;<p th:text="${serviceType.getBasicPrice()}"></p> $
-                                              </option>
-                                            </div>
-                                          </select>
+                                        <select id="serviceType" th:field="*{serviceType.sid}" onchange="calculateSum()" required>
+                                            <option value="">Please select a service</option>
+                                            <option th:each="service : ${serviceType}" th:value="${service.sid}" th:data-price="${service.basicPrice}"
+                                                th:text="|${service.serviceName} · ${service.basicPrice}|">Service</option>
+                                        </select>
                                         
 
                                     </div>
@@ -362,9 +354,7 @@
                                     <div class="col-lg-12 col-md-12 col-sm-12 form-group">
                                         <i class="fal fa-calendar-alt"></i>
                                         <label for="StartTime">Start Time :</label>&nbsp;&nbsp;&nbsp;&nbsp;
-                                        <input type="datetime-local" id="StartTime" name="StartTime"
-                                            value="yyyy-MM-ddTHH:mm" th:field="*{StartTime}" min="2023-05-01T00:00"
-                                            max="2024-05-01T00:00">
+                                        <input type="datetime-local" id="StartTime" th:field="*{startTime}" required>
 
                                     </div>
 
@@ -373,15 +363,11 @@
                                     <div class="col-lg-12 col-md-12 col-sm-12 form-group">
                                         <i class="far fa-user"></i>
                                         <label for="Groomer">Groomer :</label>&nbsp;&nbsp;&nbsp;&nbsp;
-                                        <select name="Groomer" id="Groomer" onchange="calculateSum()">
-                                            <option value="" selected disabled>Please select a groomer</option>
-                                            <div th:each="groomer : ${gList}">
-                                              <option th:value="${groomer.getGid()}" th:data-rank="${groomer.getRank()}" th:field="*{groomer}">
-                                                 <p th:text="${groomer.getName()}"></p>&nbsp;&nbsp;Rank:&nbsp;<p
-                                                th:text="${groomer.getRank()}"></p> *
-                                              </option>
-                                            </div>
-                                          </select>
+                                        <select id="Groomer" th:field="*{groomer.gid}" onchange="calculateSum()" required>
+                                            <option value="">Please select a groomer</option>
+                                            <option th:each="groomer : ${gList}" th:value="${groomer.gid}" th:data-rank="${groomer.rank}"
+                                                th:text="|${groomer.name} · Rank ${groomer.rank}|">Groomer</option>
+                                        </select>
                                           
                                     </div>
 

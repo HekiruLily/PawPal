@@ -34,5 +34,8 @@ public class PetService {
         if (file != null && !file.isEmpty()) pet.setImageURL(uploads.save(file));
         catalog.savePet(sessions.current(), pet.getPid(), pet); return 0;
     }
-    public void pseudoDeletePet(Pet pet, User user) { catalog.deletePet(sessions.current(), pet.getPid()); }
+    public void deletePet(User user, Integer pid) {
+        ApiException.require(pid != null && pid > 0, "Mã thú cưng không hợp lệ.");
+        catalog.deletePet(user, pid);
+    }
 }
